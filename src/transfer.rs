@@ -32,6 +32,7 @@ pub fn import(text: &str) -> Result<Config> {
         profiles: data.profiles,
         language: "system".into(),
         theme: Default::default(),
+        software_rendering: false,
         paused: false,
         pinned: None,
     };

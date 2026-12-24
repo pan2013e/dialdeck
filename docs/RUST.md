@@ -32,6 +32,12 @@
 
 外观用带默认值的 Serde 枚举表示，旧配置缺少字段时选择跟随系统。Tao 管标题栏，WebView2 管系统配色，CSS 管控件和弹窗；CodeMirror 通过 Compartment 重配主题，切换外观无需重建编辑器。
 
+## 6. 窗口打开时的内存管理
+
+[面板模块](../src/panel.rs) 将 CodeMirror 代码保留在可执行文件中。首次需要编辑器时，前端只发出固定的 editor 请求。Rust 注入编译期绑定的本地资源，不接受外部脚本或文件路径。多个并发请求共享一个 Promise，脚本到达时读取当前选择。切回快捷键动作会销毁编辑器实例，已加载的库仍由同一 WebView 复用。
+
+Windows 下，界面在空闲 8 秒后请求 WebView2 的 Low 内存目标，收到输入时恢复 Normal。它只是一项运行时提示，不能保证释放指定字节数。可选的软件渲染模式仅为本应用的 WebView2 环境请求 --disable-gpu，属于兼容性可能变化的浏览器参数。默认沿用系统渲染路径。切换建议完整退出并重启。
+
 ## 验证
 
 运行 `cargo test --locked`、`cargo fmt --check` 和 `cargo clippy --all-targets --locked -- -D warnings`。Windows 打包脚本会执行正常尺寸和紧凑尺寸的只读自检。测量常驻内存时要把主进程和它的 WebView2 子进程一起统计，并区分私有工作集、共享内存和提交量。

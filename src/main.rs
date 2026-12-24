@@ -206,6 +206,24 @@ impl App {
                     fs::write(self.dir.join("welcomed"), [])?;
                 }
             }
+            "editor" if web.is_some() => {
+                panel::load_editor(web)?;
+            }
+            "memory" => {
+                panel::idle(web, req["idle"].as_bool().unwrap_or(false));
+            }
+            #[cfg(windows)]
+            "renderMode" => {
+                let mut next = self.config.clone();
+                next.software_rendering = req["software"]
+                    .as_bool()
+                    .context("Invalid rendering setting")?;
+                if !self.smoke {
+                    save(&self.dir, &next)?;
+                }
+                self.config.software_rendering = next.software_rendering;
+                emit(web, json!({"software":next.software_rendering}));
+            }
             "theme" => {
                 let mut next = self.config.clone();
                 next.theme = serde_json::from_value(req["theme"].clone())?;
@@ -325,6 +343,7 @@ impl App {
                     cfg.paused = self.config.paused;
                     cfg.language = self.config.language.clone();
                     cfg.theme = self.config.theme;
+                    cfg.software_rendering = self.config.software_rendering;
                     if self.smoke {
                         cfg.validate()?;
                     } else {
@@ -568,7 +587,7 @@ fn main() -> Result<()> {
         .with_window_icon(Some(tao::window::Icon::from_rgba(icon(), 64, 64)?))
         .build(&event_loop)?;
     let mut context = wry::WebContext::new(Some(dir.join("webview")));
-    let mut web = Some(panel::open(&window, &mut context, &proxy, config.theme)?);
+    let mut web = Some(panel::open(&window, &mut context, &proxy, &config)?);
     #[cfg(windows)]
     input::register(&window)?;
     #[cfg(not(windows))]
@@ -737,7 +756,7 @@ fn main() -> Result<()> {
                 }
                 EventMsg::Show => {
                     if web.is_none() {
-                        match panel::open(&window, &mut context, &app.proxy, app.config.theme) {
+                        match panel::open(&window, &mut context, &app.proxy, &app.config) {
                             Ok(view) => web = Some(view),
                             Err(e) => {
                                 if let Some(t) = &tray {

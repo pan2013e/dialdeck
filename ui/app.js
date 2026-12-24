@@ -42,14 +42,93 @@ let controls = [],
 const profile = () => config.profiles[pi],
   binding = () => profile().bindings[ki],
   cancel = () => button(t("Cancel", "取消"), closeDialog);
-const editor = mountEditor(
-  $("code"),
-  (s) => {
-    binding().script = s || " ";
-    changed(600);
-  },
-  () => zh,
-);
+// Shortcut profiles never need CodeMirror. The host serves the bundled code
+// once per WebView. Resolve against the current binding, not a stale selection.
+let editor = null,
+  loading = null;
+function loadEditor() {
+  if (editor) return Promise.resolve(editor);
+  if (!loading) {
+    loading = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        loading = null;
+        $("code").removeAttribute("aria-busy");
+        reject(
+          new Error(
+            t(
+              "Editor unavailable. Click JavaScript to retry.",
+              "编辑器加载失败，请点击 JavaScript 重试。",
+            ),
+          ),
+        );
+      }, 5000);
+      $("code").setAttribute("aria-busy", "true");
+      window.editorReady = () => {
+        clearTimeout(timer);
+        window.editorReady = null;
+        $("code").removeAttribute("aria-busy");
+        editor ??= window.mountEditor(
+          $("code"),
+          (s) => {
+            binding().script = s || " ";
+            changed(600);
+          },
+          () => zh,
+        );
+        editor.set(binding().script);
+        resolve(editor);
+      };
+      if (window.mountEditor) window.editorReady();
+      else send("editor");
+    });
+  }
+  return loading;
+}
+function focusEditor() {
+  loadEditor()
+    .then((e) => {
+      if (!dialogMode && !$("scripting").hidden) e.view.focus();
+    })
+    .catch((e) => notice(e.message));
+}
+
+// Notify the host only when entering or leaving an idle period.
+function trackIdle() {
+  let idle = false,
+    lastInput = performance.now(),
+    timer;
+  function check() {
+    const remaining = 8000 - (performance.now() - lastInput);
+    if (remaining > 0) {
+      timer = setTimeout(check, remaining);
+      return;
+    }
+    timer = null;
+    if (!idle) {
+      idle = true;
+      send("memory", { idle: true });
+    }
+  }
+  function wake() {
+    lastInput = performance.now();
+    if (idle) {
+      idle = false;
+      send("memory", { idle: false });
+    }
+    if (!timer) timer = setTimeout(check, 8000);
+  }
+  for (const event of [
+    "focus",
+    "pointerdown",
+    "keydown",
+    "wheel",
+    "input",
+    "compositionstart",
+  ]) {
+    window.addEventListener(event, wake, { passive: true, capture: true });
+  }
+  wake();
+}
 const modes = () => ({
   system: t("System", "跟随系统"),
   light: t("Light", "浅色"),
@@ -59,7 +138,7 @@ function applyAppearance() {
   const mode = config.theme || "system";
   const resolved = resolveTheme(mode);
   document.documentElement.dataset.theme = resolved;
-  editor.setDark(resolved === "dark");
+  editor?.setDark(resolved === "dark");
   const control = $("appearance");
   control.replaceChildren(glyph(mode));
   control.title = t("Preferences", "偏好设置") + " · " + modes()[mode];
@@ -82,6 +161,22 @@ function preferences() {
     [button(t("Done", "完成"), closeDialog, "solid")],
     "appearance",
   );
+  if (platform === "windows") {
+    const row = document.createElement("label");
+    row.className = "render-mode";
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.id = "software";
+    toggle.checked = !!config.software_rendering;
+    toggle.onchange = () => send("renderMode", { software: toggle.checked });
+    const detail = document.createElement("small");
+    detail.textContent = t(
+      "Software rendering · Restart required",
+      "软件渲染 · 重启后生效",
+    );
+    row.append(toggle, t("Reduce memory use", "低内存模式"), detail);
+    $("languages").after(row);
+  }
   $("themeLabel").append(glyph("light"), t("Appearance", "外观"));
   $("langLabel").append(glyph("browser"), t("Language", "语言"));
   for (const [id, label] of [
@@ -463,7 +558,14 @@ function select(i, keepEditor = false) {
       ? t("Collapse", "收起")
       : t("Expand", "展开编辑器"),
   );
-  if (!keepEditor) editor.set(b.script);
+  if (!keepEditor && !b.script && editor) {
+    editor.view.destroy();
+    editor = null;
+    loading = null;
+  } else if (!keepEditor && b.script) {
+    if (editor) editor.set(b.script);
+    else loadEditor().catch((e) => notice(e.message));
+  }
   decorate("expand", "expand");
 }
 function render(keepEditor = false) {
@@ -552,7 +654,7 @@ $("script").onclick = () => {
     select(ki);
     changed();
   }
-  editor.view.focus();
+  focusEditor();
 };
 $("shortcut").onclick = () => {
   if (binding().script)
@@ -575,7 +677,7 @@ $("expand").onclick = () => {
   const wide = document.body.classList.toggle("wide");
   txt("expand", wide ? t("Collapse", "收起") : t("Expand", "展开编辑器"));
   decorate("expand", "expand");
-  editor.view.focus();
+  focusEditor();
 };
 $("test").onclick = () =>
   send("test", {
@@ -982,7 +1084,15 @@ $("help").onclick = () =>
     ],
     "guide",
   );
-function apiHelp(insert) {
+async function apiHelp(insert) {
+  const origin = dialogMode;
+  try {
+    await loadEditor();
+  } catch (e) {
+    notice(e.message);
+    return;
+  }
+  if (origin !== dialogMode) return;
   openDialog(
     t("Script reference", "脚本参考"),
     "<p>" +
@@ -1200,7 +1310,7 @@ function confirmWrite(restore) {
     restore ? "restore" : "learn",
   );
 }
-window.receive = (m) => {
+window.receive = async (m) => {
   if (m.config) {
     config = m.config;
     if (!started && m.selection) {
@@ -1210,6 +1320,7 @@ window.receive = (m) => {
     zh = m.zh;
     platform = m.platform;
     smoke = m.smoke;
+    if (!started && !smoke && platform === "windows") trackIdle();
     base = m.catalog;
     library = templates(platform, base);
     recent = m.recent;
@@ -1222,6 +1333,10 @@ window.receive = (m) => {
     language();
     if (!started && m.first && !smoke) welcome();
     started = true;
+  }
+  if (m.software !== undefined) {
+    config.software_rendering = m.software;
+    if ($("software")) $("software").checked = m.software;
   }
   if (m.theme) {
     config.theme = m.theme;
@@ -1293,7 +1408,21 @@ window.receive = (m) => {
       language();
       add(library[0]);
       select(4);
+      const deferred = !editor && !window.mountEditor;
       $("script").click();
+      await loadEditor();
+      if (!deferred) throw Error("Editor was not deferred");
+      const first = editor.view;
+      select(1);
+      if (editor || document.querySelector(".cm-editor"))
+        throw Error("Editor was not released");
+      select(4);
+      await loadEditor();
+      if (
+        editor.view === first ||
+        editor.view.state.doc.toString() !== binding().script
+      )
+        throw Error("Editor did not resume");
       editor.view.dispatch({
         changes: {
           from: 0,
@@ -1391,6 +1520,7 @@ window.receive = (m) => {
         .join(" · "),
     );
   if (m.error) {
+    if ($("software")) $("software").checked = !!config.software_rendering;
     notice(m.error);
     $("preview").classList.add("error");
     txt("preview", message(m.error));

@@ -35,6 +35,8 @@ pub struct Config {
     pub language: String,
     #[serde(default)]
     pub theme: Theme,
+    #[serde(default)]
+    pub software_rendering: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +92,7 @@ pub fn catalog() -> Config {
     Config {
         language: "system".into(),
         theme: Theme::System,
+        software_rendering: false,
         paused: false,
         pinned: None,
         profiles: vec![
@@ -475,6 +478,18 @@ mod tests {
     fn themes_are_local_and_backwards_compatible() {
         let mut old = serde_json::to_value(defaults()).unwrap();
         old.as_object_mut().unwrap().remove("theme");
+        old.as_object_mut().unwrap().remove("software_rendering");
+        let legacy: Config = serde_json::from_value(old.clone()).unwrap();
+        assert!(!legacy.software_rendering);
+        let local = Config {
+            software_rendering: true,
+            ..legacy
+        };
+        assert!(
+            !crate::transfer::export(&local)
+                .unwrap()
+                .contains("software_rendering")
+        );
         assert_eq!(
             serde_json::from_value::<Config>(old).unwrap().theme,
             Theme::System

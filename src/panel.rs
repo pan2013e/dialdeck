@@ -39,18 +39,47 @@ pub fn apply(window: &Window, view: &Option<WebView>, theme: Theme) {
     let _ = view;
 }
 
+/// Load CodeMirror only when a script or the API reference is actually opened.
+/// The source is compiled into the executable. IPC accepts no URL or source text.
+pub fn load_editor(view: &Option<WebView>) -> anyhow::Result<()> {
+    if let Some(web) = view {
+        web.evaluate_script(concat!(
+            "if (!window.mountEditor) {\n",
+            include_str!("../ui/editor.bundle.js"),
+            "\n}\nwindow.editorReady();"
+        ))?;
+    }
+    Ok(())
+}
+
+pub fn idle(view: &Option<WebView>, idle: bool) {
+    #[cfg(windows)]
+    if let Some(web) = view {
+        use wry::{MemoryUsageLevel, WebViewExtWindows};
+        let level = if idle {
+            MemoryUsageLevel::Low
+        } else {
+            MemoryUsageLevel::Normal
+        };
+        // WebView2 versions without this hint should still render normally.
+        let _ = web.set_memory_usage_level(level);
+    }
+    #[cfg(not(windows))]
+    let _ = (view, idle);
+}
+
 pub fn open(
     window: &Window,
     context: &mut WebContext,
     proxy: &EventLoopProxy<EventMsg>,
-    theme: Theme,
+    config: &crate::actions::Config,
 ) -> anyhow::Result<WebView> {
+    let theme = config.theme;
     let sender = proxy.clone();
     let html = include_str!("../ui/index.html")
         .replace("/*STYLE*/", include_str!("../ui/style.css"))
         .replace("/*THEME*/", include_str!("../ui/theme.css"))
         .replace("/*PREFERENCE*/", theme_name(theme))
-        .replace("/*EDITOR*/", include_str!("../ui/editor.bundle.js"))
         .replace("/*LIBRARY*/", include_str!("../ui/library.js"))
         .replace("/*ICONS*/", include_str!("../ui/icons.js"))
         .replace("/*LOGIC*/", include_str!("../ui/app.js"))
@@ -66,9 +95,17 @@ pub fn open(
     #[cfg(windows)]
     let wv = {
         use wry::WebViewBuilderExtWindows;
-        wv.with_theme(browser_theme(theme))
+        let builder = wv
+            .with_theme(browser_theme(theme))
             .with_default_context_menus(false)
-            .with_browser_accelerator_keys(false)
+            .with_browser_accelerator_keys(false);
+        // Optional, per-DialDeck WebView2 environment only. Keep the default
+        // renderer unless the local user opts in. No global Edge settings.
+        if config.software_rendering {
+            builder.with_additional_browser_args("--disable-gpu")
+        } else {
+            builder
+        }
     };
     #[cfg(target_os = "linux")]
     let web = {

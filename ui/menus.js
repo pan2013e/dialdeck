@@ -129,7 +129,7 @@ function commandsFor(target) {
     const text = target.closest("input");
     const code = target.closest("#code");
     const edit = (action) => () => {
-      if (code) editor.view.focus();
+      if (code) editor?.view.focus();
       else if (text) text.focus();
       send("edit", { action });
     };

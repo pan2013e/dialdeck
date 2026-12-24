@@ -33,6 +33,12 @@ Open **Preferences** from the monitor, sun or moon icon beside **DialDeck**, or 
 
 On Windows, close the settings window to release its WebView2 renderer after a successful save. The Rust process continues handling keys, scripts and profile matching. An invalid edit keeps the interface in memory until corrected. Reopening from the tray may take a moment. Minimizing does not release the renderer.
 
+### Memory when the panel is open
+
+On Windows the panel asks WebView2 to use less memory after eight seconds of inactivity. Interacting with the panel restores its normal target. This is a hint to the runtime, not a fixed memory limit. Shortcut-only views defer loading CodeMirror until a script or API reference is needed.
+
+**Preferences → Reduce memory use** optionally requests software rendering for DialDeck only. Restart the app to apply. The experimental WebView2 GPU switch can reduce GPU-process memory on high-DPI displays but may cost CPU during redraws. Turn it off and restart if scrolling feels slower. No system or Edge settings change. Runtime support varies.
+
 ## Profiles
 
 Choose **Add app** to browse presets for your OS. The catalog below lists all platforms. Existing and imported profiles are kept. These templates do not install, launch or scan applications. Bindings depend on keyboard layout, app version, focus and customized shortcuts. Adjust the process rule and key chords for your environment.
@@ -114,6 +120,8 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 ![外观选项与深色模式](docs/screenshots/zh-appearance.webp)
 
 Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebView2，Rust 进程继续响应按键、运行脚本和匹配应用。存在无效修改时保留界面以免丢稿。重新打开托盘窗口会有短暂加载。最小化不会释放界面。
+
+**窗口内存**　Windows 版在界面空闲 8 秒后请求 WebView2 降低内存占用，操作时恢复正常。仅查看快捷键时无需加载 CodeMirror。偏好设置里的“低内存模式”使用软件渲染，重启后生效。它只影响 DialDeck。此选项依赖 WebView2 的实验性参数，可能增加重绘时的 CPU 开销。若滚动不流畅，关闭后重启即可。
 
 **设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
 
