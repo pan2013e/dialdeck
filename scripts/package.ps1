@@ -3,7 +3,7 @@ param([string]$Destination)
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v020' }
+    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v021' }
     cargo build --release --locked
     if ($LASTEXITCODE) {throw 'Build failed'}
     $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-gnu | ConvertFrom-Json
@@ -17,15 +17,29 @@ try {
     }
     Copy-Item -LiteralPath $dll -Destination $release -Force
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-    Copy-Item -LiteralPath "$release\dialdeck.exe","$release\WebView2Loader.dll",'README.md','ui\NOTICES.txt' -Destination $Destination -Force
+    Copy-Item -LiteralPath "$release\dialdeck.exe","$release\WebView2Loader.dll",'ui\NOTICES.txt' -Destination $Destination -Force
     New-Item -ItemType Directory -Force -Path "$Destination\docs","$Destination\examples" | Out-Null
-    Copy-Item -LiteralPath 'docs\API.md' -Destination "$Destination\docs" -Force
+    # Link to screenshots so the text manual stays available without adding 3.6 MB.
+    foreach ($file in 'README.md', 'docs/API.md') {
+        $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $file
+        $text = $text -replace '!\[([^\]]+)\]\((?:docs/)?screenshots/([^)]+)\)', '[$1 ↗](https://github.com/pan2013e/dialdeck/blob/main/docs/screenshots/$2)'
+        $text = $text.Replace('](.agents/', '](https://github.com/pan2013e/dialdeck/blob/main/.agents/')
+        Set-Content -Encoding utf8NoBOM -LiteralPath (Join-Path $Destination $file) -Value $text
+    }
     Copy-Item -LiteralPath 'examples\portable.json' -Destination "$Destination\examples" -Force
-    $test = Start-Process -FilePath "$Destination\dialdeck.exe" -ArgumentList '--smoke-test' -WorkingDirectory $PWD -WindowStyle Hidden -PassThru -Wait
-    if ($test.ExitCode) {throw "App smoke test failed with exit code $($test.ExitCode)"}
-    $result = Get-Content -Raw -Encoding UTF8 target\selftest\smoke.txt | ConvertFrom-Json
-    if ($result.actions -ne 6 -or $result.editorHeight -lt 110 -or $result.selectable -ne 'none' -or $result.overflow -or $result.templates -lt 19 -or $result.docs -lt 15 -or $result.preview.steps[0].value -ne 'Ctrl+Shift+G') {throw 'App smoke test failed'}
-    $result | ConvertTo-Json -Depth 5
+    foreach ($width in 1080, 840) {
+        $options = if ($width -eq 840) { '--smoke-test --compact' } else { '--smoke-test' }
+        $test = Start-Process -FilePath "$Destination\dialdeck.exe" -ArgumentList $options -WorkingDirectory $PWD -WindowStyle Hidden -PassThru -Wait
+        if ($test.ExitCode) {throw "App smoke test failed with exit code $($test.ExitCode)"}
+        $result = Get-Content -Raw -Encoding UTF8 target\selftest\smoke.txt | ConvertFrom-Json
+        if ([Math]::Abs($result.width - $width) -gt 1 -or $result.actions -ne 6 -or
+            $result.editorHeight -lt 110 -or $result.selectable -ne 'none' -or
+            $result.overflow -or $result.templates -lt 19 -or $result.docs -lt 15 -or
+            $result.preview.steps[0].value -ne 'Ctrl+Shift+G') {
+            throw "App smoke test failed at width $width"
+        }
+        $result | ConvertTo-Json -Depth 5
+    }
 } finally {
     Pop-Location
 }

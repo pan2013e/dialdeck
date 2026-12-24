@@ -463,7 +463,7 @@ fn main() -> Result<()> {
     };
     let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
-    let size = if demo && std::env::args().any(|x| x == "--compact") {
+    let size = if (demo || smoke) && std::env::args().any(|x| x == "--compact") {
         LogicalSize::new(840., 620.)
     } else {
         LogicalSize::new(1080., 735.)

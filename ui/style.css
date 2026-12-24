@@ -473,7 +473,7 @@ p {
   margin: 10px 0 18px;
 }
 #preview {
-  margin-top: 9px;
+  min-width: 0;
   font:
     13px/1.55 Consolas,
     monospace;
@@ -570,13 +570,13 @@ pre {
     height: 131px;
   }
 }
-@media (max-height: 700px) {
+@media (max-height: 734px) {
   .desk {
     height: 114px;
     margin: 12px 0;
   }
   main {
-    padding-top: 15px;
+    padding-block: 12px 10px;
   }
   .columns {
     margin-top: 12px;
@@ -684,8 +684,15 @@ header .row button {
   min-height: 40px;
 }
 #preview {
-  max-height: 95px;
+  max-height: 40px;
   overflow: auto;
+  scrollbar-width: thin;
+}
+.trial:has(#preview:not(:empty)) #testhint {
+  display: none;
+}
+.trial #test {
+  flex: none;
 }
 #code {
   margin: 9px 0 4px;
@@ -767,8 +774,41 @@ header .row button {
 .wide .visual {
   display: none;
 }
+.wide .editor {
+  display: grid;
+  grid-template-columns: 1fr minmax(240px, 38%);
+  column-gap: 16px;
+  row-gap: 10px;
+}
+.wide .editor .panelhead {
+  justify-content: start;
+}
+.wide .editor .tabs {
+  margin: 0;
+}
+.wide .editor > label,
+.wide #scripting,
+.wide .trial {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.wide .editor > label {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  gap: 14px;
+}
+.wide #labelTitle {
+  flex: none;
+}
+.wide #label {
+  margin: 0;
+}
+.wide #signature {
+  margin-bottom: 0;
+}
 .wide #code .cm-scroller {
-  height: max(245px, 38vh);
+  height: clamp(177px, calc(100vh - 485px), 550px);
 }
 dialog {
   max-height: 88vh;
@@ -896,7 +936,7 @@ input[type="checkbox"] {
 dialog .row:last-child {
   justify-content: flex-end;
 }
-dialog .row:last-child button:first-child {
+dialog .row:last-child button:first-child:not(:only-child) {
   margin-right: auto;
 }
 #scripts {
@@ -917,7 +957,7 @@ dialog .row:last-child button:first-child {
     padding-inline: 11px;
   }
 }
-@media (max-height: 700px) {
+@media (max-height: 734px) {
   .section {
     margin-top: 10px;
   }
@@ -932,6 +972,10 @@ dialog .row:last-child button:first-child {
   }
 }
 
+/* The completion panel has its own documentation. Keep hover help out of its way. */
+#code:has(.cm-tooltip-autocomplete) .cm-tooltip-hover {
+  display: none;
+}
 #code .cm-editor .cm-tooltip .tip {
   background: #1b2821;
   color: #f5f9f6;
@@ -1161,6 +1205,9 @@ nav button.sel .badge {
   max-width: 100%;
   font-size: 13px;
 }
+#label:not(:focus) {
+  text-overflow: ellipsis;
+}
 #heading {
   letter-spacing: -0.55px;
 }
@@ -1272,6 +1319,9 @@ select:focus {
   color: #355334;
   background: #f4f8f1;
 }
+#preview:empty {
+  display: none;
+}
 #preview:not(:empty) {
   font-size: 12px;
   background: #f2f7ec;
@@ -1364,6 +1414,9 @@ dialog .pair {
 .pair label {
   margin: 0;
 }
+dialog h2:focus {
+  outline: none;
+}
 dialog h2 {
   letter-spacing: -0.3px;
 }
@@ -1428,12 +1481,12 @@ dialog.welcome p {
     font-size: 25px;
   }
 }
-@media (max-height: 690px) {
+@media (max-height: 734px) {
   .hardware {
     padding-block: 9px;
   }
   .hardware em {
-    top: 18px;
+    top: 17px;
   }
   .bottom button {
     min-height: 30px;
@@ -1479,6 +1532,9 @@ dialog.welcome p {
   }
   .desk .board {
     max-width: 289px;
+  }
+  .wide #code .cm-scroller {
+    height: clamp(160px, calc(100vh - 430px), 290px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

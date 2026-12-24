@@ -6,6 +6,10 @@ A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same si
 
 [中文指南](#中文指南) · [JavaScript API](docs/API.md) · [Example profile](examples/portable.json) · [Agent skill](.agents/skills/dialdeck/SKILL.md)
 
+![The Codex profile in DialDeck with three keys and a rotary dial](docs/screenshots/en-codex.webp)
+
+*The screenshots use example profiles in the Windows interface. The sidebar shows the profile you are editing. The status line at the bottom left shows which profile was selected for the last active app.*
+
 ## Getting started
 
 1. **Install.** On Windows x64, quit any previous copy from its tray menu. Run DialDeck Setup for your user account and open DialDeck from Start. Or extract the entire portable ZIP and keep `WebView2Loader.dll` beside the EXE. Requires WebView2 Runtime. Builds here are unsigned. Uninstall from Settings → Apps. Your mappings and restore data remain in your user profile.
@@ -14,9 +18,18 @@ A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same si
 4. **Check input.** With DialDeck focused, press each key and turn the dial one detent at a time. Check the highlighted action. Test previews shortcuts and script effects without sending them. Save activates the draft. To actually use an action, focus the destination app. Closing the window keeps the app in the tray where supported. Pause suspends output.
 5. **Make it yours.** Select a control, choose a common action or record a chord. Select JavaScript for code. Type `deck.` for suggestions and hover a function for its signature. The API reference includes insertable examples. Expand the editor for longer scripts.
 
+<details>
+<summary>See the first-run tour</summary>
+
+![The welcome screen with a language switch and an option to skip](docs/screenshots/en-welcome.webp)
+
+</details>
+
 ## Profiles
 
 Choose **Add app** to browse 19 starting points. These templates do not install, launch or scan applications. Bindings depend on keyboard layout, app version, focus and customized shortcuts. Adjust the process rule and key chords for your environment.
+
+![Searchable profile gallery with the Custom app entry at the bottom](docs/screenshots/en-profiles.webp)
 
 | Group | Presets |
 |---|---|
@@ -29,11 +42,23 @@ Choose **Add app** to browse 19 starting points. These templates do not install,
 
 **Custom app** lets you switch to a target window and back, then choose the process from the recent list. Up to 12 recent process names are held in memory. No installation paths required. Start from Everyday or copy a template. Add an optional window title filter for Camera Raw, a browser tab or a terminal session. Rules are case insensitive. Use `=code` for an exact process name, `chrome|firefox` for alternatives. An unprefixed term matches a substring. Both fields must match if specified. Rules with a title win, then list order. No match uses profile zero.
 
+![Custom app rule using the recent VS Code process and its preset](docs/screenshots/en-rules.webp)
+
+For example, select `code` under Recent apps to fill in `=code`. Choose VS Code under Start with, select **Apply to draft**, then **Save**.
+
 **Use default** disables a rule while preserving its controls. Enable restores it. With no pending edits these changes save immediately. A disabled winning rule goes directly to Everyday. Pin Everyday in Mode to use a single layout everywhere, or pick Automatic to resume matching. Editing a profile does not pin it. Reset profile resets only its actions. Rules → Remove removes it from the draft.
+
+### Try a script
+
+Select **Codex → Press dial → JavaScript** and type `deck.`. The menu shows methods and their parameters. Press Tab to insert a suggestion. For a complete example, see the [script guide](docs/API.md).
+
+![Code completion and the signature of deck.agent](docs/screenshots/en-suggest.webp)
 
 ## Transfer and agents
 
 **Export** writes the entire draft to a UTF-8 JSON file. It contains your labels, match rules and script source. Check them before sharing. No device serial, hardware backup, script state, active pin, local port or permission grant is exported. Import validates the format, shows scripts and replaces the full draft only after confirmation. Save to apply. Review all scripts, including shortcuts, before enabling them. Reauthorize hardware and local events separately if needed.
+
+![Import review showing the profiles and the JavaScript that will be loaded](docs/screenshots/en-transfer.webp)
 
 Agents can start with [the skill](.agents/skills/dialdeck/SKILL.md) and [portable.json](examples/portable.json). The CLI checks schema, key chords and JavaScript syntax without opening the GUI or accessing HID. Pass an optional new report filename on Windows. Exit code zero means valid.
 
@@ -57,7 +82,18 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 ## 中文指南
 
+![DialDeck 的 Codex 应用配置、六个动作和快捷键编辑区](docs/screenshots/zh-codex.webp)
+
+*截图使用 Windows 界面和示例配置。左侧高亮的是正在编辑的配置，左下角显示上一个前台应用与实际匹配的配置。*
+
 **安装与启动**　从托盘退出旧版。Windows 用户可运行当前用户安装包，从开始菜单打开 DialDeck。便携版请整体解压，保留同目录的 DLL。需要 WebView2 Runtime。程序未签名。可在系统的“已安装的应用”中卸载，个人配置和备份会保留。界面默认跟随系统，左下角可切换语言或重新打开新手向导。
+
+<details>
+<summary>查看首次启动向导</summary>
+
+![首次运行可切换语言、跳过向导或继续下一步](docs/screenshots/zh-welcome.webp)
+
+</details>
 
 **设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
 
@@ -67,9 +103,21 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 **预设与自动切换**　新用户仅启用日常。点击“添加应用”从 19 个预设选择，或点加号自定义。切到目标应用再切回来，从最近进程选择，复制喜欢的初始动作。无需固定安装路径。进程与标题均填写时需同时命中。默认按子串匹配，等号前缀表示完全匹配，竖线分隔备选词。优先匹配含标题的规则，再按列表顺序。Camera Raw 如未匹配，可调整标题或固定配置。命令行 Agent 应匹配宿主终端和可区分的标题。
 
+![在添加应用窗口中搜索预设，或从左下角添加自定义应用](docs/screenshots/zh-profiles.webp)
+
+以 VS Code 为例，在“最近使用的应用”选择 `code`，进程名会自动填为 `=code`。在“复制动作自”选择 VS Code，点击“应用到草稿”，再保存更改。
+
+![自定义 VS Code 映射，按进程名精确匹配](docs/screenshots/zh-rules.webp)
+
 **回到默认**　点“使用日常”会保留原动作并暂停该应用映射，点“启用此配置”恢复。没有其他草稿时立即保存。要全局使用默认动作，选择“固定 · 日常”。切回“自动切换”恢复按应用匹配。编辑哪个配置与当前运行模式互相独立。
 
+**试写脚本**　在 Codex 配置点击“按下旋钮 → JavaScript”，输入 `deck.` 查看函数签名、参数和用法。按 Tab 插入，按 Esc 关闭菜单。可以从[脚本指南](docs/API.md)复制完整例子并试运行。
+
+![输入 deck. 后显示补全菜单和所选方法的文档](docs/screenshots/zh-suggest.webp)
+
 **导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，载入后替换全部草稿，保存后生效。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
+
+![导入前核对配置和脚本，确认后载入草稿](docs/screenshots/zh-transfer.webp)
 
 ## Development
 

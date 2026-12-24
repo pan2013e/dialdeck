@@ -2,13 +2,15 @@
 
 ## Execution model · 执行方式
 
-Choose a control → JavaScript → Expand. Type `deck.` or `ctx.` for completions, or press Ctrl+Space. Use arrow keys and Enter or Tab to select, Tab to advance snippet fields, Escape to dismiss. Hover a method for help. A signature appears under the editor while entering arguments. If an input method captures Ctrl+Space, type the dot to open suggestions. The editor supports the DialDeck API and basic JS keywords. It does not run a TypeScript server.
+Choose a control → JavaScript → Expand. Type `deck.` or `ctx.` for completions, or press Ctrl+Space or Alt+/. Use arrow keys and Enter or Tab to select, Tab to advance snippet fields, Escape to dismiss. Hover a method for help. A signature appears under the editor while entering arguments. If an input method captures Ctrl+Space, type the dot to open suggestions. The editor supports the DialDeck API and basic JS keywords. It does not run a TypeScript server.
 
-选择动作，打开 JavaScript，点“展开编辑器”。输入 `deck.` 或 `ctx.` 会自动提示，也可按 Ctrl+空格。方向键选择，回车或 Tab 插入，Tab 跳转参数，Esc 关闭。悬停查看方法说明，输入参数时下方显示签名。补全针对本应用 API 和常用 JS 关键字。
+选择动作，打开 JavaScript，点“展开编辑器”。输入 `deck.` 或 `ctx.` 会自动提示，也可按 Ctrl+空格或 Alt+/。方向键选择，回车或 Tab 插入，Tab 跳转参数，Esc 关闭。悬停查看方法说明，输入参数时下方显示签名。补全针对本应用 API 和常用 JS 关键字。
 
 Each press or detent runs a synchronous function body with `ctx`, `deck` and `state` in a fresh QuickJS context. A nonempty script takes precedence over the shortcut. Calls build a plan. Nothing is sent on a script or validation error. Test shows the plan using an empty state and the first process rule as a sample. Real runs check the foreground app again and require permissions before effects. LED and local event requests are handled first, then input steps in order. There is no delay or rollback. HTTP completes asynchronously.
 
 每次按下或转动一格都在新的 QuickJS 上下文执行同步函数体。非空脚本优先。试运行仅预览，使用空状态和第一条进程规则作为示例，不能代表真实应用一定响应。脚本和计划校验完成后才执行，灯效与本地事件在前，按键、文本和滚动按调用顺序执行。HTTP 异步完成。没有自动等待或撤销。
+
+![Completion menu with parameter types and usage example](screenshots/en-suggest.webp)
 
 ## Inputs · 输入
 
@@ -68,6 +70,14 @@ if (ctx.delta) deck.scroll(3 * ctx.delta)
 // VS Code · open Keyboard Shortcuts
 deck.sequence("Mod+K", "Mod+S")
 ```
+
+**Try the alternating Codex example.** In the Codex profile select Press dial and paste the first example above. Test starts with empty state, so it previews the review shortcut every time. Save and focus Codex to alternate on consecutive presses. The screenshot shows a shorter version without the status message.
+
+![Test result for the Codex review shortcut on Windows](screenshots/en-test.webp)
+
+**验证轮流切换的例子**　在 Codex 配置选择“按下旋钮”，粘贴上面的第一个例子。“试运行”每次从空状态开始，因此总是预览“代码审查”。保存并切到 Codex 后，连续按下旋钮才会在两个动作之间切换。截图使用省略状态提示的简版脚本。
+
+![Windows 下试运行示例，按钮右侧显示 Ctrl+Shift+G](screenshots/zh-test.webp)
 
 ### Local bridge · 本地桥接
 

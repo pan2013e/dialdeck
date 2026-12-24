@@ -77,6 +77,7 @@ function openDialog(title, html, buttons = [], mode = "") {
   $("content").append(r);
   if (!$("dialog").open) $("dialog").showModal();
   $("dialog").scrollTop = 0;
+  $("title").focus({ preventScroll: true });
 }
 function closeDialog() {
   if (dialogMode === "learn") send("cancel");
@@ -236,6 +237,7 @@ function select(i) {
   txt("control", controls[i]);
   txt("fkey", "F" + (13 + i));
   $("label").value = name(b.label);
+  $("label").title = $("label").value;
   $("key").value = b.key;
   $("presets").value = "";
   txt("preview", "");
@@ -279,13 +281,23 @@ function render() {
   $("nav").children[pi]?.scrollIntoView({ block: "nearest" });
   $("mode").value = config.pinned ?? "auto";
   txt("heading", name(profile().name));
+  const matcher = profile()
+    .app.split("|")
+    .map((x) => x.trim().replace(/^=/, ""))
+    .join(" / ");
+  const scope = [
+    matcher && t("App · ", "应用 · ") + matcher,
+    profile().title && t("Title · ", "标题 · ") + profile().title,
+  ]
+    .filter(Boolean)
+    .join("   ·   ");
   txt(
     "subtitle",
     !pi
       ? t("Used whenever no app rule matches", "没有匹配应用时使用此配置")
       : profile().disabled
         ? t("Using Everyday · edits retained", "使用日常映射，原配置已保留")
-        : [profile().app, profile().title].filter(Boolean).join(" / "),
+        : scope,
   );
   $("heading").title = $("heading").textContent;
   $("subtitle").title = $("subtitle").textContent;
@@ -364,6 +376,7 @@ $("shortcut").onclick = () => {
 $("expand").onclick = () => {
   const wide = document.body.classList.toggle("wide");
   txt("expand", wide ? t("Collapse", "收起") : t("Expand", "展开编辑器"));
+  decorate("expand", "expand");
   editor.view.focus();
 };
 $("test").onclick = () =>
@@ -448,6 +461,7 @@ document
   .forEach((b) => (b.onclick = () => select(+b.dataset.id)));
 $("label").oninput = () => {
   binding().label = $("label").value;
+  $("label").title = $("label").value;
   changed();
 };
 $("key").oninput = () => {
@@ -488,7 +502,10 @@ function browse() {
   searchBox.className = "search-wrap";
   $("filter").before(searchBox);
   searchBox.append(glyph("search"), $("filter"));
-  $("filter").placeholder = t("Search 19 presets…", "搜索 19 个预设…");
+  $("filter").placeholder = t(
+    "Search " + library.length + " presets…",
+    "搜索 " + library.length + " 个预设…",
+  );
   const draw = () => {
     const box = $("gallery");
     box.replaceChildren();
@@ -559,7 +576,7 @@ function rules(newApp) {
         disabled: false,
       }
     : profile();
-  const actions = [];
+  const actions = newApp ? [cancel()] : [];
   if (!newApp)
     actions.push(
       button(
@@ -848,7 +865,10 @@ function review(rows) {
   txt(
     "summary",
     t(
-      rows.length + " profiles · " + scripts.length + " scripts",
+      rows.length +
+        (rows.length === 1 ? " profile · " : " profiles · ") +
+        scripts.length +
+        (scripts.length === 1 ? " script" : " scripts"),
       rows.length + " 份配置 · " + scripts.length + " 个脚本",
     ),
   );
@@ -866,9 +886,9 @@ function status() {
   txt(
     "connection",
     ready
-      ? t("Connected · Ready", "已连接 · 就绪")
+      ? t("Ready", "已连接 · 就绪")
       : connected
-        ? t("Connected · Set up", "已连接 · 待设置")
+        ? t("Setup needed", "已连接 · 待设置")
         : t("Offline", "未连接 · 离线编辑"),
   );
   txt(
@@ -1116,7 +1136,15 @@ window.receive = (m) => {
         .filter(Boolean)
         .join(" → ") || t("No actions", "无动作"),
     );
-    if (smoke)
+    if (!smoke) $("preview").scrollIntoView({ block: "nearest" });
+    if (smoke) {
+      const oversize = () =>
+        document.documentElement.scrollWidth > innerWidth ||
+        document.documentElement.scrollHeight > innerHeight;
+      const normalOverflow = oversize();
+      $("expand").click();
+      const expandedOverflow = oversize();
+      $("expand").click();
       send("smoke", {
         result: JSON.stringify({
           slots: device.codes?.length,
@@ -1126,13 +1154,15 @@ window.receive = (m) => {
           templates: library.length,
           docs: deckDocs.length,
           preview: p,
-          overflow: document.documentElement.scrollWidth > innerWidth,
+          width: innerWidth,
+          overflow: normalOverflow || expandedOverflow,
           editorHeight: document.querySelector(".cm-scroller").offsetHeight,
           selectable: getComputedStyle($("save")).userSelect,
           tipContrast: getComputedStyle(document.querySelector(".cm-content"))
             .color,
         }),
       });
+    }
   }
 };
 send("ready");
