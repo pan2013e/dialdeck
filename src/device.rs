@@ -101,9 +101,8 @@ fn packet(row: &[u8]) -> Result<Vec<u8>> {
     p[1] = 0xfd;
     Ok(p)
 }
-fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
-    ensure!(b.rows.len() == 25, "备份不完整");
-    let mut current = layer(d)?;
+fn plan_update(current: &Rows, b: &Backup, restore: bool) -> Result<Rows> {
+    ensure!(current.len() == 25 && b.rows.len() == 25, "备份不完整");
     let mut next = current.clone();
     for (i, &s) in b.slots.iter().enumerate() {
         ensure!(s < 25 && !b.slots[..i].contains(&s), "无效备份索引");
@@ -125,6 +124,11 @@ fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
             next[s][9] = target;
         }
     }
+    Ok(next)
+}
+fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
+    let mut current = layer(d)?;
+    let next = plan_update(&current, b, restore)?;
     for s in b.slots {
         if current[s] == next[s] {
             continue;
@@ -135,8 +139,11 @@ fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
         sleep(Duration::from_millis(1000));
         let check = layer(d)?;
         ensure!(
-            simple(&check[s]) == simple(&next[s])
-                && (0..25).all(|j| j == s || current[j] == check[j]),
+            if restore {
+                check[s] == next[s]
+            } else {
+                simple(&check[s]) == simple(&next[s])
+            } && (0..25).all(|j| j == s || current[j] == check[j]),
             "槽位 {} 回读不符，已停止。请保留备份并检查设备。",
             s + 1
         );
@@ -181,6 +188,29 @@ pub fn change(dir: &Path, calibration: Option<[u8; 6]>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restore_partial_update_and_reject_conflicts() {
+        let rows: Rows = (1..=25)
+            .map(|i| {
+                let mut r = vec![0; 65];
+                r[..10].copy_from_slice(&[3, 250, i, 1, 1, 1, 1, 0, 0, i + 3]);
+                r
+            })
+            .collect();
+        let backup = Backup {
+            serial: "test".into(),
+            rows: rows.clone(),
+            slots: [2, 1, 0, 18, 17, 16],
+        };
+        let mut written = plan_update(&rows, &backup, false).unwrap();
+        assert_eq!(written[2][9], 104);
+        assert_eq!(written[16][9], 109);
+        assert_eq!(written[10], rows[10]);
+        written[16] = rows[16].clone();
+        assert_eq!(plan_update(&written, &backup, true).unwrap(), rows);
+        written[1][9] = 0x40;
+        assert!(plan_update(&written, &backup, true).is_err());
+    }
     #[test]
     fn match_by_code() {
         let mut rows = Rows::new();

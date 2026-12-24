@@ -39,7 +39,7 @@ if (ctx.app === "codex") {
 
 ```js
 state.review = !state.review
-deck.key(state.review ? "Mod+Shift+G" : "Mod+Alt+A")
+deck.key(state.review ? "Ctrl+Shift+G" : "Mod+Alt+A")
 deck.show(state.review ? "审查" : "待处理")
 ```
 

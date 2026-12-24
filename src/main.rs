@@ -113,6 +113,7 @@ impl App {
         ensure!(!self.smoke || job.is_none(), "只读自检");
         self.cal.store(false, Ordering::Relaxed);
         self.codes.clear();
+        self.held.fill(false);
         self.busy = true;
         let proxy = self.proxy.clone();
         let dir = self.dir.clone();
@@ -163,6 +164,9 @@ impl App {
             "bind" | "restore" => {
                 ensure!(self.visible && req["confirmed"] == true, "需要确认");
                 self.hardware(req["op"].as_str().unwrap())?;
+            }
+            "pause" => {
+                self.proxy.send_event(EventMsg::Pause).ok();
             }
             "save" => {
                 let cfg: Config = serde_json::from_value(req["config"].clone())?;
@@ -348,7 +352,13 @@ fn main() -> Result<()> {
     input::register(&window)?;
     #[cfg(not(windows))]
     let _hotkeys = if !smoke {
-        Some(input::register(proxy.clone())?)
+        match input::register(proxy.clone()) {
+            Ok(manager) => Some(manager),
+            Err(err) => {
+                warning = format!("F13–F18 注册失败，请关闭冲突程序后重启。{err}");
+                None
+            }
+        }
     } else {
         None
     };
@@ -449,7 +459,7 @@ fn main() -> Result<()> {
                         report(e)
                     }
                     app.last = None;
-                    app.config(&web);
+                    emit(&web, json!({"paused":app.config.paused}));
                 }
             },
             Event::MainEventsCleared => {

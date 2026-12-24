@@ -21,7 +21,7 @@ try {
     $test = Start-Process -FilePath "$Destination\dialdeck.exe" -ArgumentList '--smoke-test' -WorkingDirectory $PWD -WindowStyle Hidden -PassThru -Wait
     if ($test.ExitCode) {throw "App smoke test failed with exit code $($test.ExitCode)"}
     $result = Get-Content -Raw -Encoding UTF8 target\selftest\smoke.txt | ConvertFrom-Json
-    if ($result.actions -ne 6 -or $result.profiles -ne 4 -or $result.preview.keys[0] -ne 'Mod+Shift+G') {throw 'App smoke test failed'}
+    if ($result.actions -ne 6 -or $result.profiles -ne 4 -or $result.preview.keys[0] -ne 'Ctrl+Shift+G') {throw 'App smoke test failed'}
     $result | ConvertTo-Json -Depth 5
 } finally {
     Pop-Location

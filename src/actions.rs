@@ -80,7 +80,7 @@ pub fn defaults() -> Config {
                 "",
                 [
                     ("待处理会话", "Mod+Alt+A"),
-                    ("代码审查", "Mod+Shift+G"),
+                    ("代码审查", "Ctrl+Shift+G"),
                     ("新建会话", "Mod+N"),
                     ("上一会话", "Ctrl+Shift+Tab"),
                     ("命令菜单", "Mod+Shift+P"),
@@ -118,7 +118,12 @@ pub fn defaults() -> Config {
 }
 pub fn canonical(path: &str, name: &str) -> String {
     let p = path.to_lowercase().replace('\\', "/");
-    let exe = p.rsplit('/').next().unwrap_or("").trim_end_matches(".exe");
+    let exe = p
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(".exe")
+        .trim_end_matches(".app");
     if exe == "codex"
         || (exe == "chatgpt" && (p.contains("/openai.codex_") || p.contains("/codex.app/")))
     {
@@ -385,12 +390,37 @@ mod tests {
             "codex"
         );
         assert_eq!(canonical("ChatGPT.exe", ""), "chatgpt");
+        assert_eq!(canonical("/Applications/Codex.app", ""), "codex");
         assert_eq!(c.select("Photoshop", "Camera Raw 18"), 2);
         assert_eq!(c.select("Photoshop", "file.psd"), 3);
         assert_eq!(c.select("firefox", "Codex"), 0);
         assert_eq!(c.select("codex", ""), 1);
         c.pinned = Some(0);
         assert_eq!(c.select("codex", ""), 0);
+    }
+    #[test]
+    fn saved_configuration() {
+        let mut c = defaults();
+        c.profiles[2].app = "bridge | photoshop".into();
+        c.profiles[2].title = "editor | raw".into();
+        let copy: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(copy.select("Bridge", "RAW"), 2);
+        assert_eq!(copy.select("Photoshop", "image"), 3);
+        c.pinned = Some(99);
+        assert!(c.validate().is_err());
+        c.pinned = None;
+        c.profiles[1].bindings[0].script = "if (".into();
+        assert!(c.validate().is_err());
+    }
+    #[test]
+    fn shared_state_and_media() {
+        let b=Binding{label:"test".into(),key:String::new(),script:"state.count=(state.count||0)+ctx.delta;deck.media(ctx.delta>0?'VolumeUp':'VolumeDown')".into()};
+        let a = plan(&b, "desktop", "home", 5, &json!({})).unwrap();
+        assert_eq!(a.state["count"], 1);
+        assert_eq!(a.keys, ["VolumeUp"]);
+        let a = plan(&b, "desktop", "home", 3, &a.state).unwrap();
+        assert_eq!(a.state["count"], 0);
+        assert_eq!(a.keys, ["VolumeDown"]);
     }
     fn check(script: &str) -> Result<Plan> {
         plan(
