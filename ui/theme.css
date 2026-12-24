@@ -1,9 +1,22 @@
 /* Native controls and CodeMirror use the same resolved palette as the page. */
 :root {
   color-scheme: light;
-  --surface: white;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
   --soft: #f3f6f0;
   --accent: #456830;
+  --btn-bg: #ffffff;
+  --btn-border: #d9ded5;
+  --btn-color: #212720;
+  --btn-hover: #f3f6f0;
+  --danger: #b53d30;
+  --danger-border: #e7c2bc;
+  --danger-hover-bg: #fdf1ef;
+  --danger-hover-color: #962c22;
+  --popover-border: #dce4dc;
+  --popover-shadow: 0 12px 36px #101f1924, 0 2px 7px #11251912;
+  --scroll-thumb: #c5cec1;
+  --scroll-thumb-hover: #9faea0;
 }
 aside {
   color-scheme: dark;
@@ -103,18 +116,23 @@ aside {
   background: #2c3933;
 }
 #themes [data-mode="system"] .sample {
-  background: linear-gradient(110deg, #e6eae3 50%, #121815 50%);
+  background: linear-gradient(90deg, #e6eae3 57%, #121815 57%);
+}
+#themes [data-mode="system"] .sample i:nth-child(2) {
+  background: linear-gradient(90deg, #adc886 64%, #7a9659 64%);
 }
 #themes [data-mode="system"] i:last-child {
-  background: linear-gradient(110deg, #fff 24%, #2c3933 24%);
+  background: linear-gradient(90deg, #fff 40%, #2c3933 40%);
 }
 #themes button[aria-pressed="true"] .sample:after {
   content: "✓";
   position: absolute;
   right: 6px;
   bottom: 6px;
+  display: grid;
+  place-items: center;
   font:
-    bold 13px/22px "Segoe UI",
+    700 13px/1 "Segoe UI",
     sans-serif;
   color: #19341d;
   background: #b9ed77;
@@ -164,11 +182,24 @@ aside {
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --line: #343e3a;
-  --muted: #abb9b1;
+  --line: #323d38;
+  --muted: #a9b8af;
   --surface: #1c2321;
-  --soft: #29352e;
+  --surface-elevated: #232d28;
+  --soft: #26312b;
   --accent: #b8e38a;
+  --btn-bg: #26302b;
+  --btn-border: #3b4942;
+  --btn-color: #e4ede7;
+  --btn-hover: #2f3c35;
+  --danger: #ff9f90;
+  --danger-border: #70413b;
+  --danger-hover-bg: #4b2824;
+  --danger-hover-color: #ffc2b8;
+  --popover-border: #3f4f46;
+  --popover-shadow: 0 14px 40px #00000080, 0 2px 8px #0000004d;
+  --scroll-thumb: #3c4b43;
+  --scroll-thumb-hover: #52665b;
   color: #eaf1eb;
   background: #111614;
 }
@@ -177,11 +208,16 @@ aside {
   border-right: 1px solid #2a3630;
 }
 [data-theme="dark"] section,
-[data-theme="dark"] dialog,
-[data-theme="dark"] #contextMenu {
+[data-theme="dark"] dialog {
   background: var(--surface);
   color: #eaf1eb;
   border-color: var(--line);
+}
+[data-theme="dark"] #contextMenu {
+  background: var(--surface-elevated);
+  color: #eaf1eb;
+  border-color: var(--popover-border);
+  box-shadow: var(--popover-shadow);
 }
 [data-theme="dark"] dialog {
   box-shadow:
@@ -191,40 +227,18 @@ aside {
 [data-theme="dark"] dialog::backdrop {
   background: #020705a6;
 }
-[data-theme="dark"]
-  main
-  button:not(
-    .board button,
-    .tabs button,
-    #list button,
-    .link,
-    #setup,
-    #save,
-    #test,
-    #layer
-  ),
-[data-theme="dark"]
-  dialog
-  button:not(
-    .solid,
-    .link,
-    #close,
-    #gallery button,
-    #themes button,
-    #guideTopics button,
-    #orientation button
-  ),
-[data-theme="dark"] #contextMenu button {
-  background: #27302c;
-  border-color: #3c4942;
-  color: #e2ebe5;
-}
-[data-theme="dark"] button:hover {
-  filter: brightness(1.13);
-}
 [data-theme="dark"] button.solid {
-  color: #193219;
+  color: #162a16;
   background: var(--lime);
+  font-weight: 600;
+}
+[data-theme="dark"] button.solid:not(:disabled):hover {
+  background: #d2f890;
+}
+[data-theme="dark"] .link:not(:disabled):hover,
+[data-theme="dark"] #setupbar button:not(:disabled):hover {
+  background: transparent;
+  filter: brightness(1.12);
 }
 [data-theme="dark"] #setupbar {
   background: linear-gradient(112deg, #253421, #243125);
@@ -252,7 +266,11 @@ aside {
 [data-theme="dark"] dialog select {
   color: #e1e9e4;
   border-color: #3a463e;
-  background: #141a17;
+  background-color: #141a17;
+}
+[data-theme="dark"] main select,
+[data-theme="dark"] dialog select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239eb0a5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 [data-theme="dark"] input::placeholder {
   color: #87988e;
@@ -275,6 +293,10 @@ aside {
   background: #293922;
   border-color: #526c3d;
   color: #dcf1c7;
+}
+[data-theme="dark"] #test:hover {
+  background: #33482a;
+  border-color: #65844c;
 }
 [data-theme="dark"] #list button.flash {
   background: #53723d;
@@ -301,6 +323,9 @@ aside {
 [data-theme="dark"] .tabs button {
   color: var(--muted);
 }
+[data-theme="dark"] .tabs button:not(.sel):hover {
+  color: #dce6df;
+}
 [data-theme="dark"] .tabs button.sel {
   background: #344038;
   color: #f1faf3;
@@ -310,12 +335,7 @@ aside {
 }
 [data-theme="dark"] #contextMenu button:is(:hover, :focus-visible),
 [data-theme="dark"] #docs .tip:nth-child(odd) {
-  background: #29342e;
-}
-[data-theme="dark"] #contextMenu button.danger,
-[data-theme="dark"] dialog button.danger {
-  color: #ffac9e;
-  border-color: #673f3a;
+  background: #2d3a33;
 }
 [data-theme="dark"] #preview.error:not(:empty),
 [data-theme="dark"] #save.failed,
@@ -324,11 +344,35 @@ aside {
   color: #ffc0b8;
 }
 [data-theme="dark"] #gallery button:not(.added) {
-  background: #252e29;
-  border-color: #39443d;
+  background: #232c27;
+  border-color: #38443d;
 }
 [data-theme="dark"] #gallery button:hover {
-  background: #30402f;
+  background: #2e3e2d;
+}
+[data-theme="dark"] #gallery .badge {
+  background: #1f3338;
+  color: #8bd4df;
+}
+[data-theme="dark"] #gallery .badge[data-category="AI"] {
+  background: #2d2542;
+  color: #c2afff;
+}
+[data-theme="dark"] #gallery .badge[data-category="Office"] {
+  background: #1f2e45;
+  color: #96bdf8;
+}
+[data-theme="dark"] #gallery .badge[data-category="Creative"] {
+  background: #3d2a1f;
+  color: #f2b48d;
+}
+[data-theme="dark"] #gallery .badge[data-category="Terminal"] {
+  background: #2b3530;
+  color: #bccbc2;
+}
+[data-theme="dark"] #gallery .badge[data-category="Web"] {
+  background: #223523;
+  color: #a2df8f;
 }
 [data-theme="dark"] #code .cm-editor {
   box-shadow: 0 0 0 1px #3f4f44;
@@ -365,7 +409,7 @@ aside {
   color: inherit;
   font-size: 14px;
   height: 44px;
-  padding: 0;
+  padding: 0 26px;
   border-radius: 11px;
 }
 #languages button .glyph {
@@ -444,12 +488,22 @@ aside {
   gap: 10px;
   margin-top: 14px;
 }
+[data-theme="dark"] #backlight {
+  background: #161d1a;
+}
 .lightButtons button {
   min-height: 40px;
   justify-content: center;
   gap: 8px;
   background: var(--surface);
   border-color: var(--line);
+}
+[data-theme="dark"] .lightButtons button {
+  background: var(--btn-bg);
+  border-color: var(--btn-border);
+}
+[data-theme="dark"] .lightButtons button:not(:disabled):hover {
+  background: var(--btn-hover);
 }
 #backlight .lightButtons button.last {
   color: var(--accent);
@@ -498,10 +552,18 @@ aside {
     inset 0 1px #fff2,
     inset 0 -4px #0004;
 }
+.keylight:hover,
+[data-theme="dark"] dialog.lights button.keylight:hover {
+  border-color: #586c61;
+  background: linear-gradient(170deg, #37413c, #1a211e);
+}
 .keylight[aria-pressed="true"],
 [data-theme="dark"] dialog.lights button.keylight[aria-pressed="true"] {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  border-color: #86b357;
+  box-shadow:
+    0 0 0 2px #85b95555,
+    inset 0 1px #fff2,
+    inset 0 -4px #0004;
 }
 .keylight:before {
   content: "";
@@ -574,6 +636,7 @@ aside {
 #colorRow {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: stretch;
   gap: 9px;
   margin: 10px 0 15px;
 }
@@ -590,10 +653,14 @@ aside {
   border-radius: 5px;
 }
 #zoneHex {
+  height: 40px;
   font:
     15px/1.4 Consolas,
     monospace;
   padding: 7px 11px;
+}
+#sameColor {
+  height: 40px;
 }
 #zoneHex[aria-invalid="true"] {
   border-color: #e67361;
@@ -611,8 +678,16 @@ aside {
   width: 26px;
   aspect-ratio: 1;
   background: var(--rgb);
-  border: 1px solid #757a7640;
+  border: 1px solid #00000028;
   border-radius: 50%;
+}
+[data-theme="dark"] dialog.lights #swatches button {
+  border-color: #ffffff30;
+}
+#swatches button:hover,
+[data-theme="dark"] dialog.lights #swatches button:hover {
+  background: var(--rgb);
+  transform: scale(1.12);
 }
 #swatches button[aria-pressed="true"] {
   outline: 2px solid var(--accent);
@@ -718,17 +793,22 @@ aside {
   width: 100%;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 9px;
   background: var(--soft);
   border: 1px solid var(--line);
   border-radius: 11px;
   padding: 10px 14px;
 }
-#padLink:after {
-  content: "›";
+#padLink:hover,
+[data-theme="dark"] dialog.device #padLink:hover {
+  background: var(--btn-hover);
+}
+#padLink .glyph:last-child {
   margin-left: auto;
-  font-size: 20px;
-  line-height: 1;
+  color: var(--muted);
+  width: 15px;
+  height: 15px;
 }
 #padDrawing {
   display: grid;
@@ -855,12 +935,20 @@ aside {
 #sceneList i {
   width: 12px;
   height: 12px;
-  border: 1px solid #81818160;
+  border: 1px solid #00000028;
   border-radius: 50%;
+}
+[data-theme="dark"] #sceneList i {
+  border-color: #ffffff38;
+}
+#sceneList i.unlit {
+  background: transparent;
+  border: 1px dashed var(--muted);
+  opacity: 0.65;
 }
 #sceneList small {
   margin: 0 10px;
-  font-size: 13px;
+  font-size: 12px;
 }
 #zoneLevel::-webkit-slider-thumb {
   appearance: none;
@@ -872,6 +960,11 @@ aside {
   box-shadow:
     0 1px 4px #0005,
     0 0 0 1px #8886;
+}
+[data-theme="dark"] #zoneLevel::-webkit-slider-thumb {
+  box-shadow:
+    0 1px 5px #0008,
+    0 0 0 1.5px #ffffff55;
 }
 #zoneLevel::-moz-range-thumb {
   background: var(--led);
@@ -962,12 +1055,20 @@ aside {
   border: 1px solid transparent;
   padding: 6px;
 }
+[data-theme="dark"] #orientation {
+  background: #141b18;
+  border: 1px solid var(--line);
+}
 #orientation button[aria-pressed="true"],
 [data-theme="dark"] dialog.device #orientation button[aria-pressed="true"] {
   background: var(--surface);
   border-color: var(--line);
   color: var(--accent);
   box-shadow: 0 1px 3px #0001;
+}
+[data-theme="dark"] dialog.device #orientation button[aria-pressed="true"] {
+  background: #2b3730;
+  border-color: #415249;
 }
 #orientation button > i {
   display: flex;
@@ -1024,7 +1125,7 @@ dialog.reference {
   align-items: center;
   text-align: left;
   white-space: normal;
-  padding: 12px 8px;
+  padding: 12px 10px;
   border: none;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
@@ -1032,10 +1133,17 @@ dialog.reference {
   font-weight: 400;
   line-height: 1.5;
 }
+#guideTopics > div {
+  grid-template-columns: 25px 1fr;
+}
+#guideTopics > *:last-child {
+  border-bottom: none;
+}
 #guideTopics > button:hover,
 [data-theme="dark"] dialog #guideTopics > button:hover {
   background: var(--soft);
   border-radius: 9px;
+  border-bottom-color: transparent;
 }
 #guideTopics .glyph {
   color: var(--accent);
@@ -1057,22 +1165,29 @@ dialog.reference {
   font-size: 13px;
   line-height: 1.5;
 }
-#findAPI {
+.reference .search-wrap {
   margin: 14px 0 10px;
-  padding: 8px 12px;
+}
+#findAPI {
+  margin: 0;
+  padding: 9px 12px 9px 39px;
 }
 .reference #docs {
   overflow-y: auto;
-  max-height: min(48vh, 440px);
+  max-height: min(46vh, 420px);
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .reference #docs .tip {
   position: relative;
   margin: 0;
-  padding: 12px;
+  padding: 12px 10px;
   border-radius: 0;
   border-bottom: 1px solid var(--line);
+}
+.reference #docs .tip:last-child {
+  border-bottom: none;
 }
 .reference #docs .tip:nth-child(odd),
 [data-theme="dark"] .reference #docs .tip:nth-child(odd) {
@@ -1084,14 +1199,22 @@ dialog.reference {
   margin-bottom: 2px;
 }
 .reference #docs .tip:has(button) strong {
-  max-width: calc(100% - 56px);
+  max-width: calc(100% - 68px);
 }
-.reference #docs .tip button {
+.reference #docs .tip button.insertBtn {
   position: absolute;
   right: 8px;
   top: 11px;
-  padding: 2px 5px;
+  padding: 3px 10px;
   font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--accent);
+}
+.reference #docs .tip button.insertBtn:hover {
+  border-color: var(--accent);
+  background: var(--btn-hover);
 }
 .reference #docs .tip code {
   display: inline-block;
@@ -1308,16 +1431,15 @@ footer {
   justify-content: flex-start;
 }
 #code .cm-tooltip-autocomplete {
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--popover-border);
+  background: var(--surface-elevated);
   color: inherit;
 }
 #code .cm-tooltip-autocomplete > ul {
   padding-block: 4px;
-  scrollbar-width: thin;
 }
 #code .cm-tooltip-autocomplete > ul > li {
-  padding: 2px 8px;
+  padding: 3px 9px;
   line-height: 1.6;
 }
 #code .cm-tooltip-autocomplete > ul > li[aria-selected] {
@@ -1334,9 +1456,17 @@ footer {
 #docs .tip {
   white-space: pre-line;
 }
+#code .cm-tooltip .tip code {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 [data-theme="dark"] #code .cm-tooltip {
-  background: #1e2923;
-  border-color: #415047;
+  background: var(--surface-elevated);
+  border-color: var(--popover-border);
+  box-shadow: var(--popover-shadow);
 }
 #profileMenu,
 [data-theme="dark"] main #profileMenu {
@@ -1412,6 +1542,16 @@ footer #save {
   align-items: center;
   padding: 4px 0;
 }
+footer #save.failed {
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-weight: 500;
+}
+#record.recording {
+  background: var(--soft);
+  border-color: #86b357;
+  color: var(--accent);
+}
 
 #modeTitle {
   display: flex;
@@ -1462,10 +1602,10 @@ body button.hintButton:is(:hover, :focus-visible, [aria-expanded="true"]) {
   width: min(292px, 85vw);
   font-size: 13px;
   line-height: 1.55;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--surface-elevated);
+  border: 1px solid var(--popover-border);
   border-radius: 12px;
-  box-shadow: 0 6px 26px #111c1729;
+  box-shadow: var(--popover-shadow);
   padding: 13px 15px;
 }
 #helpBubble strong {
@@ -1510,4 +1650,159 @@ body button.hintButton:is(:hover, :focus-visible, [aria-expanded="true"]) {
 #testKeys .pressing .glyph {
   color: inherit;
   opacity: 1;
+}
+
+/* Custom thin scrollbars across dialogs, lists and editors */
+#gallery::-webkit-scrollbar,
+#docs::-webkit-scrollbar,
+#sceneList::-webkit-scrollbar,
+#scripts::-webkit-scrollbar,
+dialog::-webkit-scrollbar,
+#preview::-webkit-scrollbar,
+.cm-scroller::-webkit-scrollbar,
+.cm-tooltip-autocomplete > ul::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+#gallery::-webkit-scrollbar-track,
+#docs::-webkit-scrollbar-track,
+#sceneList::-webkit-scrollbar-track,
+#scripts::-webkit-scrollbar-track,
+dialog::-webkit-scrollbar-track,
+#preview::-webkit-scrollbar-track,
+.cm-scroller::-webkit-scrollbar-track,
+.cm-tooltip-autocomplete > ul::-webkit-scrollbar-track {
+  background: transparent;
+}
+#gallery::-webkit-scrollbar-thumb,
+#docs::-webkit-scrollbar-thumb,
+#sceneList::-webkit-scrollbar-thumb,
+#scripts::-webkit-scrollbar-thumb,
+dialog::-webkit-scrollbar-thumb,
+#preview::-webkit-scrollbar-thumb,
+.cm-scroller::-webkit-scrollbar-thumb,
+.cm-tooltip-autocomplete > ul::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb);
+  border-radius: 99px;
+}
+#gallery::-webkit-scrollbar-thumb:hover,
+#docs::-webkit-scrollbar-thumb:hover,
+#sceneList::-webkit-scrollbar-thumb:hover,
+#scripts::-webkit-scrollbar-thumb:hover,
+dialog::-webkit-scrollbar-thumb:hover,
+#preview::-webkit-scrollbar-thumb:hover,
+.cm-scroller::-webkit-scrollbar-thumb:hover,
+.cm-tooltip-autocomplete > ul::-webkit-scrollbar-thumb:hover {
+  background: var(--scroll-thumb-hover);
+}
+#gallery {
+  padding: 4px 6px 14px 4px;
+  border-bottom: 1px solid var(--line);
+}
+@supports not selector(::-webkit-scrollbar) {
+  #gallery,
+  #docs,
+  #sceneList,
+  #scripts,
+  dialog,
+  #preview,
+  .cm-scroller,
+  .cm-tooltip-autocomplete > ul {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+
+/* Rules dialog details & checkbox alignment */
+dialog.rules summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+dialog.rules summary::-webkit-details-marker {
+  display: none;
+}
+dialog.rules summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 4.5px 0 4.5px 7px;
+  border-color: transparent transparent transparent currentColor;
+  transition: transform 0.14s ease;
+  flex: none;
+}
+dialog.rules details[open] summary::before {
+  transform: rotate(90deg);
+}
+dialog.rules .checkRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+dialog.rules .checkRow input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  flex: none;
+}
+
+/* Structured calibration checklist */
+#mapping {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 4px;
+}
+#mapping > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  font-size: 13px;
+}
+#mapping > div.current {
+  border-color: #86b357;
+  box-shadow: 0 0 0 2px #85b95533;
+  font-weight: 600;
+}
+#mapping > div.done {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+#mapping > div code {
+  background: transparent;
+  padding: 0;
+  font:
+    500 13px/1.4 Consolas,
+    monospace;
+  color: var(--muted);
+}
+#mapping > div.done code {
+  color: var(--accent);
+}
+#mapping > div.current code {
+  color: var(--accent);
+}
+
+/* Import review visual hierarchy */
+dialog.guide #summary {
+  font-weight: 600;
+  color: inherit;
+  margin: 12px 0 8px;
+}
+dialog.guide #profiles {
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  margin: 0 0 12px;
+  line-height: 1.5;
 }

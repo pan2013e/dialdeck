@@ -683,13 +683,18 @@ impl App {
         actions::execute(&plan)?;
         self.states[n] = plan.state;
         if self.visible {
+            let activity = if plan.note.is_empty() {
+                format!("{} · {}", p.name, b.label)
+            } else {
+                format!("{} · {} · {}", p.name, b.label, plan.note)
+            };
             emit(
                 web,
                 json!({
                     "hit": i,
                     "active":n,
                     "app":app,
-                    "activity":format!("{} · {}  {}", p.name, b.label, plan.note)
+                    "activity": activity
                 }),
             );
         }
@@ -1138,7 +1143,10 @@ fn main() -> Result<()> {
                                 } else {
                                     format!(
                                         "DialDeck · {}",
-                                        if n == 0 && !chinese(&app.config.language) {
+                                        if n == 0
+                                            && app.config.profiles[0].name == "日常"
+                                            && !chinese(&app.config.language)
+                                        {
                                             "Everyday"
                                         } else {
                                             &app.config.profiles[n].name

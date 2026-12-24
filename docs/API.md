@@ -4,7 +4,7 @@
 
 Choose a control → JavaScript → Expand. Type `deck.` or `ctx.` for completions, or press Ctrl+Space or Alt+/. Use arrow keys and Enter or Tab to select, Tab to advance snippet fields, Escape to dismiss. Hover a method for help. A signature appears under the editor while entering arguments. If an input method captures Ctrl+Space, type the dot to open suggestions. The editor supports the DialDeck API and basic JS keywords. It does not run a TypeScript server.
 
-选择动作，打开 JavaScript，点“展开编辑器”。输入 `deck.` 或 `ctx.` 会自动提示，也可按 Ctrl+空格或 Alt+/。方向键选择，回车或 Tab 插入，Tab 跳转参数，Esc 关闭。悬停查看方法说明，输入参数时下方显示签名。补全针对本应用 API 和常用 JS 关键字。
+选择动作，打开 JavaScript，点「展开编辑器」。输入 `deck.` 或 `ctx.` 会自动提示，也可按 Ctrl+空格或 Alt+/。方向键选择，回车或 Tab 插入，Tab 跳转参数，Esc 关闭。悬停查看方法说明，输入参数时下方显示签名。补全针对本应用 API 和常用 JS 关键字。
 
 **Script reference** is searchable by API, parameter and example. For the first argument of `deck.agent`, `deck.media`, `deck.rgb` and `deck.led`, the editor also suggests values. Agent suggestions use the edited profile’s first process rule. The active process decides which command actually runs. Inserted examples are editable.
 
@@ -82,7 +82,7 @@ deck.sequence("Ctrl+K", "Ctrl+S")
 
 ![Test result for the Codex review shortcut on Windows](screenshots/en-test.webp)
 
-**验证轮流切换的例子**　在 Codex 配置选择“按下旋钮”，粘贴上面的第一个例子。“试运行”每次从空状态开始，因此总是预览“代码审查”。自动保存后切到 Codex 后，连续按下旋钮才会在两个动作之间切换。截图使用省略状态提示的简版脚本。
+**验证轮流切换的例子**　在 Codex 配置选择「按下旋钮」，粘贴上面的第一个例子。「试运行」每次从空状态开始，因此总是预览「代码审查」。自动保存并切到 Codex 后，连续按下旋钮才会在两个动作之间切换。截图使用省略状态提示的简版脚本。
 
 ![Windows 下试运行示例，按钮右侧显示 Ctrl+Shift+G](screenshots/zh-test.webp)
 
@@ -100,7 +100,7 @@ deck.http("focus", { input: ctx.input })
 
 Bluetooth input skips LED calls and preserves other actions. On USB, key numbers refer to the selected orientation, from left to right. The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests the last palette. Other modes depend on firmware. Manual, automatic and scripted writes share a five-second cooldown. Enabling app colors does not authorize script lighting. Modes 2–5 are unverified firmware effects on this model. Avoid repeated writes for animation. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. Static mode and individual RGB channels were checked on a 3-key kind-11 pad.
 
-蓝牙输入跳过灯光指令，其他动作照常执行。USB 模式下，键号始终按当前方向从左到右排列。应用自动配色与脚本灯光单独授权，脚本必须命中非日常配置。模式 0 请求关灯，模式 1 使用最近配色，其余模式依赖固件。手动、自动和脚本共用 5 秒间隔，自动配色之间至少间隔 15 秒。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。实测三键版支持常亮和逐键 RGB。
+蓝牙输入跳过灯光指令，其他动作照常执行。USB 模式下，键号始终按当前方向从左到右排列。应用灯光与脚本灯光单独授权，脚本必须命中非日常配置。模式 0 请求关灯，模式 1 使用最近配色，其余模式依赖固件。手动、自动和脚本共用 5 秒间隔，自动配色之间至少间隔 15 秒。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。实测三键版支持常亮和逐键 RGB。
 
 Set an individual key to a color at 100% of its RGB value or turn it off with null. Multiple calls are merged into one update. Later calls on the same key win. Other keys retain their last known palette values. Do not combine deck.led and deck.rgb in one script. The same lighting permission and five-second cooldown apply. Script changes are held in memory. The UI shows the last known palette, not live firmware readback.
 

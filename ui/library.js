@@ -42,7 +42,7 @@ function templates(os, base) {
     down,
   ]);
   make("AI", "Antigravity", "antigravity|antigravity app", [
-    search,
+    ["Search", "搜索", "Mod+K"],
     ["Focus prompt", "聚焦输入框", "Mod+L"],
     commands,
     ["Search files", "搜索文件", "Mod+P"],
@@ -91,14 +91,14 @@ function templates(os, base) {
   make("Office", "PowerPoint", "powerpnt|microsoft powerpoint", [
     save,
     ["Present", "开始放映", mac ? "Cmd+Shift+Enter" : "F5"],
-    ["Exit show", "退出放映", "Esc"],
+    ["End show", "退出放映", "Esc"],
     ["Previous slide", "上一张", "Left"],
     ["Black screen", "放映黑屏", "B"],
     ["Next slide", "下一张", "Right"],
   ]);
   const browser = [
     newtab,
-    ["Reopen tab", "重开关闭的标签", "Mod+Shift+T"],
+    ["Reopen tab", "恢复关闭标签", "Mod+Shift+T"],
     find,
     last,
     ["Address bar", "地址栏", "Mod+L"],
@@ -221,18 +221,62 @@ const labels = {
   脚本过长: "Script too long",
   脚本结果超长: "Output too long",
   脚本结果超出限制: "Output exceeds limits",
+  "重开关闭的标签": "Reopen tab",
+  "只读自检": "Read-only preview mode",
+  "动作无效": "Invalid action",
+  "未知按键": "Unknown control",
+  "找不到本地配置目录": "Could not find the local settings folder.",
   "配置读取失败，已暂停。": "Settings could not be loaded. Paused. ",
   "F13–F18 注册失败，请关闭冲突程序后重启。":
     "F13–F18 unavailable. Close conflicting apps and restart. ",
 };
 const errorsZh = {
   "LED permission required on a matching app profile":
-    "请在匹配的应用配置里单独授权灯效。日常配置不可用。",
+    "请在匹配的应用配置中单独授权脚本灯光，日常配置不可用。",
   "Set a local port on a matching app profile":
-    "请在匹配的应用配置里指定本机端口。",
-  "LED cooldown: 5 s": "灯效操作间隔至少为 5 秒",
-  "HTTP cooldown: 250 ms": "本地请求间隔至少为 250 毫秒",
+    "请在匹配的应用配置中设置本机端口，日常配置不可用。",
+  "LED cooldown: 5 s": "灯光操作间隔至少为 5 秒",
+  "HTTP cooldown: 250 ms": "本机请求间隔至少为 250 毫秒",
   "Invalid HTTP event": "无效的 HTTP 事件",
   "Scroll range: -20..20": "滚动范围为 −20 到 20",
   "Use a single line up to 1024 bytes": "请输入单行文本，最多 1024 字节",
+  "Choose a JSON file outside the settings folder":
+    "请在配置目录外选择 JSON 文件",
+  "Lighting requires USB": "灯光控制仅支持 USB 连接",
+  "Choose a local port in 1024–65535": "请选择 1024–65535 范围内的本机端口",
+  "Local bridge did not return HTTP 2xx": "本机服务未返回 HTTP 2xx 响应",
+  "Default mapping must stay local with original lighting":
+    "日常配置不能启用脚本灯光或本机端口，也不能停用",
+  "Everyday cannot have a lighting scene": "日常配置不能设置应用灯光",
+  "Port must be 1024–65535": "端口范围应为 1024–65535",
+  "Invalid LED mode": "无效的灯效模式",
+  "Invalid RGB action": "无效的 RGB 灯光指令",
+  "Unsupported LED mode": "不支持的灯效模式",
+  "File exceeds 4 MiB": "文件超过 4 MiB 上限",
+  "Expected format dialdeck/v1": "文件格式不符，需要 dialdeck/v1",
+  "Invalid profile name": "配置名称包含无效字符",
+  "First profile must be the default without a matcher":
+    "第一项必须是默认配置，且不能包含匹配规则",
+  "Brightness must be 0–100": "亮度范围应为 0–100",
+  "Incomplete layer 3": "第 3 层数据不完整",
+  "Invalid slot": "无效槽位",
+  "Layer 3 must use simple letter keys": "第 3 层原始映射必须为单个字母键",
+  "Windows only": "此功能仅支持 Windows",
+  "Missing serial number": "设备缺少序列号，无法安全备份",
+  "Device does not match backup": "设备序列号与备份不符",
+  "Set up layer 1 first": "请先完成第 1 层校准",
+  "Layer 3 verification failed. Keep the backup.":
+    "第 3 层回读验证失败，请保留备份并检查设备。",
+  "Expected on/off": "无效的开关参数",
+  "Invalid rendering setting": "无效的渲染设置",
+  "Unsupported language": "不支持的语言设置",
+  "At most 12 actions": "最多支持 12 步动作",
+  "repeat: 1–12": "重复次数需为 1–12 的整数",
+  "Invalid media key": "无效的媒体键名",
+  "Only one HTTP event per trigger": "每次触发仅限发送一个 HTTP 事件",
+  "Use either led or rgb": "同一脚本中不能混用 led() 和 rgb()",
+  "RGB key: 1, 2, 3 or all": "RGB 按键编号须为 1、2、3 或 'all'",
+  "RGB: #RRGGBB or null": "RGB 颜色格式须为 #RRGGBB 或 null",
+  "LED mode: 0–5": "灯效模式须为 0–5 的整数",
+  "Synchronous scripts only": "仅支持同步脚本",
 };

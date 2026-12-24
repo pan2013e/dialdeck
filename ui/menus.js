@@ -11,7 +11,7 @@ function profileCommands(index) {
   };
   const options = [];
   if (index !== pi)
-    options.push([t("Open profile", "打开配置"), selectTarget, "app"]);
+    options.push([t("Edit profile", "编辑配置"), selectTarget, "app"]);
   if (index) {
     options.push([
       t("Matching rules…", "匹配规则…"),
@@ -45,7 +45,7 @@ function profileCommands(index) {
     ]);
   if (config.pinned === index)
     options.push([
-      t("Unpin and switch automatically", "取消固定，自动切换"),
+      t("Resume automatic switching", "恢复自动切换"),
       () => setMode(null),
       "reset",
     ]);
@@ -103,7 +103,7 @@ function commandsFor(target) {
         "paste",
       ],
       [
-        t("Preview action", "试运行动作"),
+        t("Test action", "试运行动作"),
         () => {
           select(index);
           $("test").click();
@@ -122,14 +122,14 @@ function commandsFor(target) {
   }
   if (target.closest("#device,#setup")) {
     return [
-      [t("Device settings", "设备设置"), devices, "rules"],
+      [t("Device settings…", "设备设置…"), devices, "rules"],
       [
-        t("Key lighting", "逐键调色"),
+        t("Key lighting…", "逐键调色…"),
         wirelessOnly() ? null : () => editLights(),
         "palette",
       ],
-      [t("Test keys", "按键检测"), padGuide, "key"],
-      [t("Check connection", "重新检测"), () => send("read"), "reset"],
+      [t("Test keys…", "按键检测…"), padGuide, "key"],
+      [t("Refresh connection", "重新检测"), () => send("read"), "reset"],
     ];
   }
   if (

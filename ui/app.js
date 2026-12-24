@@ -24,8 +24,21 @@ let zh = false,
 const t = (en, cn) => (zh ? cn : en),
   name = (s) => (zh ? s : Object.hasOwn(labels, s) ? labels[s] : s);
 function message(s) {
-  if (zh) return errorsZh[s] || s;
   if (!s) return "";
+  if (zh) {
+    if (Object.hasOwn(errorsZh, s)) return errorsZh[s];
+    let out = s
+      .replace(/^Unexpected layer (\d+) slot$/, "第 $1 层返回了意外槽位")
+      .replace(
+        /^Layer 3 slot (\d+) changed$/,
+        "第 3 层槽位 $1 已被其他配置修改，已停止",
+      )
+      .replace(/Unsupported agent action: ([^\n]+)/, "不支持的 Agent 动作：$1");
+    for (const [en, cn] of Object.entries(errorsZh))
+      if (out.includes(en)) out = out.replaceAll(en, cn);
+    return out;
+  }
+  if (Object.hasOwn(labels, s)) return labels[s];
   return Object.entries(labels)
     .filter(([k]) => k.length > 3)
     .reduce((m, [k, v]) => m.replaceAll(k, v), s)
@@ -184,7 +197,7 @@ function preferences() {
         t("Software rendering", "软件渲染"),
         t(
           "May reduce GPU memory on high-resolution displays. Scrolling can use more CPU. Restart DialDeck to apply.",
-          "高分辨率屏幕上可能减少显存占用，滚动时可能增加 CPU 负担。重启后生效。",
+          "在高分辨率屏幕上可能减少显存占用，但滚动时可能增加 CPU 负担。需重启 DialDeck 生效。",
         ),
       ),
       detail,
@@ -637,8 +650,8 @@ function live() {
       : !device.codes && !bluetooth
         ? t("Offline", "未连接")
         : known
-          ? t("Active · ", "生效配置 · ") + label
-          : t("Waiting for focus", "等待应用切换"),
+          ? t("Active · ", "生效 · ") + label
+          : t("Waiting for an app", "等待切换应用"),
   );
   decorate("pause", config.paused ? "play" : "pause");
   $("live").classList.toggle("paused", config.paused);
@@ -683,8 +696,8 @@ function language(keepEditor = false) {
   ])
     txt(id, t(en, cn));
   $("close").ariaLabel = t("Close", "关闭");
-  $("mode").ariaLabel = t("Mode", "切换模式");
-  $("add").title = t("Custom profile", "自定义配置");
+  $("mode").ariaLabel = t("Mode", "运行模式");
+  $("add").title = $("add").ariaLabel = t("Custom app", "自定义应用");
   document.querySelector(".knob").ariaLabel = controls[4];
   choices = [
     ...new Map(
@@ -713,8 +726,8 @@ function language(keepEditor = false) {
     helpButton(
       t("Mode", "运行模式"),
       t(
-        "Automatic selects a profile for the foreground window. Pinning keeps one profile active across apps. Selecting a profile for editing does not pin it.",
-        "自动切换按前台窗口匹配。固定后，所有应用都使用选定配置。点侧栏配置只会打开编辑页。",
+        "Automatic selects a profile for the foreground window. Pinning keeps one profile active across apps. Selecting a profile in the sidebar only opens it for editing.",
+        "自动切换模式会按前台窗口自动匹配配置。固定后，所有应用都会使用选定配置。点击侧栏配置仅用于编辑，不会固定配置。",
       ),
     ),
   );
@@ -722,6 +735,7 @@ function language(keepEditor = false) {
   $("close").replaceChildren(glyph("close"));
   document.querySelector(".hardware em").replaceChildren(glyph("chevron"));
   render(keepEditor);
+  editor?.refreshHint?.();
   status();
 }
 function systemChord(value) {
@@ -787,7 +801,7 @@ function select(i, keepEditor = false) {
   txt(
     "expand",
     document.body.classList.contains("wide")
-      ? t("Collapse", "收起")
+      ? t("Collapse", "收起编辑器")
       : t("Expand", "展开编辑器"),
   );
   if (!keepEditor && !b.script && editor) {
@@ -821,7 +835,7 @@ function render(keepEditor = false) {
     b.classList.toggle("off", !!p.disabled);
     $("nav").append(b);
     if (!p.disabled)
-      $("mode").add(new Option(t("Fixed · ", "固定 · ") + name(p.name), i));
+      $("mode").add(new Option(t("Pinned · ", "固定 · ") + name(p.name), i));
   });
   const nav = $("nav"),
     selected = nav.children[pi];
@@ -843,18 +857,18 @@ function render(keepEditor = false) {
     profile().title && t("Window · ", "窗口 · ") + profile().title,
   ]
     .filter(Boolean)
-    .join("   ·   ");
+    .join(" · ");
   txt(
     "subtitle",
     !pi
       ? t("Default mapping", "默认映射")
       : profile().disabled
-        ? t("Using Everyday", "沿用日常") + "   ·   " + scope
+        ? t("Using Everyday", "已改用日常") + " · " + scope
         : scope,
   );
   $("heading").title = $("heading").textContent;
   $("subtitle").title = $("subtitle").textContent;
-  $("profileMenu").title = t("Profile options", "配置菜单");
+  $("profileMenu").title = t("Profile menu", "配置菜单");
   $("profileMenu").ariaLabel =
     name(profile().name) + " · " + $("profileMenu").title;
   $("profileMenu").replaceChildren(glyph("more"));
@@ -884,24 +898,33 @@ $("script").onclick = () => {
 };
 $("shortcut").onclick = () => {
   if (binding().script)
-    openDialog(t("Replace this script?", "将脚本替换为快捷键？"), "", [
-      cancel(),
-      button(
-        t("Use shortcut", "使用快捷键"),
-        () => {
-          closeDialog();
-          binding().script = "";
-          binding().key ||= "Mod+K";
-          select(ki);
-          changed();
-        },
-        "solid",
-      ),
-    ]);
+    openDialog(
+      t("Replace this script?", "将脚本替换为快捷键？"),
+      "<p>" +
+        t(
+          "Switching to a shortcut clears the JavaScript code for this control.",
+          "切换为快捷键会清空当前动作的 JavaScript 代码。",
+        ) +
+        "</p>",
+      [
+        cancel(),
+        button(
+          t("Use shortcut", "使用快捷键"),
+          () => {
+            closeDialog();
+            binding().script = "";
+            binding().key ||= "Mod+K";
+            select(ki);
+            changed();
+          },
+          "solid",
+        ),
+      ],
+    );
 };
 $("expand").onclick = () => {
   const wide = document.body.classList.toggle("wide");
-  txt("expand", wide ? t("Collapse", "收起") : t("Expand", "展开编辑器"));
+  txt("expand", wide ? t("Collapse", "收起编辑器") : t("Expand", "展开编辑器"));
   decorate("expand", "expand");
   focusEditor();
 };
@@ -971,11 +994,13 @@ function resetActions(index, control = null) {
 }
 function stopRecording() {
   recording = false;
+  $("record").classList.remove("recording");
   txt("record", t("Record", "录制"));
 }
 $("record").onclick = () => {
   if (recording) return stopRecording();
   recording = true;
+  $("record").classList.add("recording");
   txt("record", t("Press keys…", "按下组合键…"));
 };
 window.addEventListener("blur", stopRecording);
@@ -1063,13 +1088,12 @@ function add(p) {
   changed();
 }
 function browse() {
+  const custom = button(t("Custom app", "自定义应用"), () => rules(true), "solid");
+  custom.prepend(glyph("plus"));
   openDialog(
-    t("Add an app", "添加应用"),
+    t("Add app", "添加应用"),
     '<input id="filter"><div id="gallery"></div>',
-    [
-      button(t("＋ Custom app", "＋ 自定义应用"), () => rules(true), "solid"),
-      button(t("Done", "完成"), closeDialog),
-    ],
+    [custom, button(t("Done", "完成"), closeDialog)],
     "gallery",
   );
   const searchBox = document.createElement("div");
@@ -1131,7 +1155,7 @@ function recentOptions() {
   const selected = $("recent").value;
   $("recent").replaceChildren(
     new Option(
-      t("Switch to your app, then return here", "切到目标应用再回来选择"),
+      t("Switch to your app, then return here", "切换到目标应用后再回来选择"),
       "",
     ),
     ...recent.map((s) => new Option(s, s)),
@@ -1169,7 +1193,7 @@ function rules(newApp) {
           port = $("port").value ? Number($("port").value) : null;
         if (!n || !app || app === "=")
           return notice(
-            t("Enter a profile name and a process.", "请填写配置名和进程名。"),
+            t("Enter a name and a process name.", "请填写名称和进程名。"),
             "warning",
           );
         if (
@@ -1214,7 +1238,7 @@ function rules(newApp) {
     ),
   );
   openDialog(
-    newApp ? t("Custom app", "自定义应用") : t("App rules", "匹配规则"),
+    newApp ? t("Custom app", "自定义应用") : t("Matching rules", "匹配规则"),
     "<label>" +
       t("Recent apps", "最近使用的应用") +
       '<select id="recent"></select></label><label>' +
@@ -1226,19 +1250,19 @@ function rules(newApp) {
       '<input id="ptitle" placeholder="Camera Raw"></label>' +
       (newApp
         ? "<label>" +
-          t("Start with", "复制动作自") +
+          t("Start with", "初始动作") +
           '<select id="start"></select></label>'
         : "") +
       "<details><summary>" +
       t("Script permissions", "脚本权限") +
       "</summary><label>" +
       t("Local HTTP port · blank disables", "本机 HTTP 端口 · 留空禁用") +
-      '<input id="port" type="number" min="1024" max="65535" placeholder="1024–65535"></label><label><input id="lighting" type="checkbox"> ' +
+      '<input id="port" type="number" min="1024" max="65535" placeholder="1024–65535"></label><label class="checkRow"><input id="lighting" type="checkbox"><span>' +
       t("Allow deck.led() and deck.rgb()", "允许 deck.led() 和 deck.rgb()") +
-      "</label><p>" +
+      "</span></label><p>" +
       t(
-        "Effects may persist after switching apps.",
-        "切换应用后灯效可能保留。",
+        "Lighting effects may persist after you switch apps.",
+        "切换应用后，脚本设置的灯效可能会保留。",
       ) +
       "</p></details>",
     actions,
@@ -1255,8 +1279,8 @@ function rules(newApp) {
     helpButton(
       t("Process matching", "进程匹配"),
       t(
-        "Choose a recent app or enter a process name. =code matches exactly. chrome|firefox matches either name. Leave out file paths.",
-        "可从最近应用中选择。=code 表示完全匹配，chrome|firefox 表示任选其一。无需填写安装路径。",
+        "Pick a recent app or type a process name (no file paths). Use =code for an exact match and chrome|firefox for multiple names.",
+        "可从最近应用中选择，或直接输入进程名（无需路径）。=code 表示精确匹配，chrome|firefox 表示匹配任一进程。",
       ),
     ),
   );
@@ -1264,7 +1288,7 @@ function rules(newApp) {
     helpButton(
       t("Window title", "窗口标题"),
       t(
-        "Use this for a browser tab, terminal or plug-in. Both fields must match. A title rule wins over process-only rules.",
+        "Use this for a browser tab, terminal or plugin. Both fields must match. A title rule wins over process-only rules.",
         "可用于区分浏览器标签页、终端会话或插件。需同时匹配进程与标题，带标题的规则优先。",
       ),
     ),
@@ -1275,8 +1299,8 @@ function rules(newApp) {
       helpButton(
         t("Script permissions", "脚本权限"),
         t(
-          "HTTP sends only to a local port. Script lighting requires USB and is separate from app colors. Both need a matching app, even when pinned.",
-          "HTTP 仅向本机端口发送。脚本灯光仅限 USB，与应用配色分别授权。即使固定配置，也必须匹配前台应用。",
+          "HTTP sends only to a local port. Script lighting requires USB and is separate from App lighting. Both require a matching app, even when pinned.",
+          "HTTP 仅向本机端口发送。脚本灯光仅限 USB，与应用灯光分开授权。即使固定配置，也必须匹配实际前台应用。",
         ),
       ),
     );
@@ -1306,21 +1330,21 @@ function welcome(step = 0) {
       t("Your controls", "三个按键，一个旋钮"),
       t(
         "Start with Everyday. Add profiles for the apps you use.",
-        "从“日常”开始，为常用应用添加独立配置。",
+        "从「日常」开始，为常用应用添加独立配置。",
       ),
     ],
     [
       t("Connect your pad", "连接你的小键盘"),
       t(
-        "Close the vendor utility. Connect USB, select layer 1 and set the dial position before calibration.",
-        "关闭官方工具，接入 USB 并切到第一层。先在设备设置中选择旋钮位置，再校准。",
+        "Close the vendor utility. Connect via USB, select layer 1 and choose your dial position before calibrating.",
+        "关闭厂商工具，接入 USB 并切到第 1 层。先在设备设置中选好旋钮位置，再开始校准。",
       ),
     ],
     [
       t("Set up your workspace", "按应用切换动作"),
       t(
-        "Pick a preset or a recent app. Record a shortcut or write a script. Changes save automatically.",
-        "选择预设或最近使用的应用，再录制快捷键或编写脚本。修改自动保存。",
+        "Pick a preset or a recent app, then record a shortcut or write a script. Valid changes auto-save.",
+        "选择预设或最近使用的应用，录制快捷键或编写脚本，有效修改会自动保存。",
       ),
     ],
   ];
@@ -1330,12 +1354,12 @@ function welcome(step = 0) {
     (step === 1 && platform === "windows"
       ? t(
           " For Bluetooth, set up layer 3 under Wireless.",
-          "蓝牙请在「无线设置」中设置第三层。",
+          "如需蓝牙连接，请在「无线设置」中配置第 3 层。",
         )
       : "");
   openDialog(
     title,
-    '<div class="hero"><span>DialDeck  /  0' +
+    '<div class="hero"><span>DialDeck / 0' +
       (step + 1) +
       ' · 03</span><div class="mini"><i>1</i><i>2</i><i>3</i><i></i></div></div><p>' +
       desc +
@@ -1346,7 +1370,7 @@ function welcome(step = 0) {
       ),
       ...(step === 2
         ? [
-            button(t("Add an app", "添加应用"), () => {
+            button(t("Add app", "添加应用"), () => {
               closeDialog();
               browse();
             }),
@@ -1378,7 +1402,7 @@ function userGuide() {
     '<div id="guideTopics"></div>',
     [
       button(t("Tour", "新手向导"), () => welcome()),
-      button(t("Script API", "脚本参考"), () => apiHelp(false)),
+      button(t("Script reference", "脚本参考"), () => apiHelp(false)),
       button(t("Device settings", "设备设置"), devices, "solid"),
     ],
     "handbook",
@@ -1388,19 +1412,19 @@ function userGuide() {
       "key",
       t("Test keys", "按键检测"),
       t(
-        "Use USB layer 1. Set the dial position under Mini 3 + 1. Here, pressing a pad key only checks its signal.",
-        "有线用第一层。在 Mini 3 + 1 选择旋钮位置。窗口在前台时，按键只做检测。",
+        "Use USB layer 1 and set the dial position under Mini 3 + 1. While DialDeck is focused, keys only check signals.",
+        "有线请用第 1 层，并在「Mini 3 + 1」选好旋钮位置。窗口在前台时，按键仅用于检测信号。",
       ),
       padGuide,
     ],
     ...(platform === "windows"
       ? [
           [
-            "system",
+            "bluetooth",
             t("Bluetooth", "蓝牙连接"),
             t(
-              "Set up layer 3 over USB. Pair MINI-KEYBOARD, unplug, switch to layer 3 and press a key.",
-              "用 USB 设置第三层。配对 MINI-KEYBOARD，拔线后切到第三层，按键确认。",
+              "Set up layer 3 over USB, pair MINI-KEYBOARD, unplug, switch to layer 3 and press a key.",
+              "先用 USB 配置第 3 层，配对 MINI-KEYBOARD 后拔线，切到第 3 层按键确认。",
             ),
             radioSetup,
           ],
@@ -1408,10 +1432,10 @@ function userGuide() {
       : []),
     [
       "app",
-      t("Profiles", "应用映射"),
+      t("Profiles", "应用配置"),
       t(
-        "Right-click a profile or use … for matching rules, pinning and Everyday actions.",
-        "右键配置或点「…」可编辑规则、固定配置或改用日常映射。",
+        "Right-click a profile or click … for matching rules, pinning, or falling back to Everyday.",
+        "右键配置或点「…」可编辑匹配规则、固定配置，或改用日常映射。",
       ),
       browse,
     ],
@@ -1419,8 +1443,8 @@ function userGuide() {
       "light",
       t("Lighting", "按键灯光"),
       t(
-        "USB only. App colors and script lighting are separate opt-ins. Everyday leaves colors unchanged.",
-        "仅限 USB。应用配色和脚本灯光分别授权。日常不改灯。",
+        "USB only. App lighting and script lighting are enabled separately. Everyday keeps current colors.",
+        "仅限 USB。应用灯光与脚本灯光需分别启用，切回「日常」时保持当前灯光不变。",
       ),
       devices,
     ],
@@ -1428,8 +1452,8 @@ function userGuide() {
       "save",
       t("Save & share", "保存与分享"),
       t(
-        "Valid edits auto-save. Export before import, which replaces every profile. Review scripts and renew permissions.",
-        "有效修改自动保存。导入会替换全部配置，请先导出备份、检查脚本，再按需授权。",
+        "Valid edits auto-save. Import replaces all profiles—export a backup first, review scripts, and re-enable permissions.",
+        "有效修改自动保存。导入将替换全部配置，请先导出备份、检查脚本，再按需授权。",
       ),
     ],
   ];
@@ -1460,21 +1484,25 @@ async function apiHelp(insert) {
     t("Script reference", "脚本参考"),
     "<p>" +
       t(
-        "Type deck. or ctx. for suggestions. Tab fills arguments. Hover for help.",
-        "输入 deck. 或 ctx. 查看补全，Tab 切换参数，悬停查看说明。",
+        "Type deck. or ctx. for suggestions. Press Tab to jump between arguments, or hover for help.",
+        "输入 deck. 或 ctx. 查看补全，按 Tab 跳转参数，悬停查看说明。",
       ) +
       "</p><p>" +
       t(
-        "Test starts with empty state and sends nothing. Only run trusted scripts.",
-        "试运行使用空状态，不执行动作。只运行可信脚本。",
+        "Test starts with empty state and only previews results. Run trusted scripts only.",
+        "试运行会从空状态开始，仅预览效果而不实际执行。请仅运行可信脚本。",
       ) +
       '</p><input id="findAPI" type="search" autocomplete="off" spellcheck="false"><div id="docs"></div><p id="noAPI" hidden></p>',
     [button(t("Done", "完成"), closeDialog)],
     "reference",
   );
+  const searchWrap = document.createElement("div");
+  searchWrap.className = "search-wrap";
+  $("findAPI").before(searchWrap);
+  searchWrap.append(glyph("search"), $("findAPI"));
   $("findAPI").placeholder = t(
-    "Find a method, argument or example",
-    "搜索方法、参数或示例",
+    "Search methods, arguments or examples…",
+    "搜索方法、参数或示例…",
   );
   $("findAPI").ariaLabel = $("findAPI").placeholder;
   txt("noAPI", t("No matching entries", "没有匹配的条目"));
@@ -1503,7 +1531,7 @@ async function apiHelp(insert) {
             );
             editor.view.focus();
           },
-          "link",
+          "insertBtn",
         ),
       );
     $("docs").append(node);
@@ -1515,15 +1543,15 @@ $("import").onclick = () => send("import");
 function review(rows) {
   const scripts = rows.flatMap((p) =>
     p.bindings.flatMap((b, i) =>
-      b.script ? [p.name + " / " + controls[i] + "\n" + b.script] : [],
+      b.script ? [name(p.name) + " / " + controls[i] + "\n" + b.script] : [],
     ),
   );
   openDialog(
     t("Review import", "检查导入内容"),
-    '<p id="summary"></p><p id="profiles"></p><p>' +
+    '<p id="summary"></p><div id="profiles"></div><p>' +
       t(
         "Import replaces all profiles immediately. Review scripts before confirming. HTTP and lighting permissions are reset.",
-        "确认后会立即替换全部配置并自动保存。请先检查脚本。HTTP 和灯光权限会清空。",
+        "确认后会立即替换全部配置并自动保存。请先检查脚本，HTTP 和灯光权限会重置为关闭。",
       ) +
       '</p><pre id="scripts"></pre>',
     [
@@ -1595,8 +1623,8 @@ function layerLabel() {
     .join("/");
   if (wirelessOnly())
     return recentLayers === 4
-      ? t("Bluetooth · L3", "蓝牙 · 第 3 层")
-      : t("Bluetooth", "蓝牙已连接");
+      ? t("Bluetooth · Layer 3", "蓝牙 · 第 3 层")
+      : t("Bluetooth connected", "蓝牙已连接");
   if (!device.codes) return t("Offline", "未连接");
   if (!layers || recentLayers === 7) return t("USB connected", "USB 已连接");
   return t("USB · Layer " + layers, "USB · 第 " + layers + " 层");
@@ -1607,7 +1635,9 @@ function resetGuide() {
     "padSignal",
     device.codes || bluetooth
       ? t("Try a key or turn the dial", "请按键或转动旋钮")
-      : t("Connect via USB", "请连接 USB"),
+      : platform === "windows"
+        ? t("Connect via USB or Bluetooth", "请连接 USB 或蓝牙")
+        : t("Connect via USB", "请连接 USB"),
   );
   txt("padLayer", layerLabel());
 }
@@ -1635,7 +1665,7 @@ function padGuide() {
       '<div id="signalPanel"><div class="row"><strong id="padSignal" role="status"></strong><span id="padLayer"></span></div><div id="testKeys"></div></div>' +
       '<div class="guideNotes"></div>',
     [
-      button(t("Clear test", "清空检测"), resetGuide),
+      button(t("Clear", "清空记录"), resetGuide),
       button(t("Device settings", "设备设置"), devices),
     ],
     "padGuide",
@@ -1650,22 +1680,27 @@ function padGuide() {
     [
       t("Layer switch", "切层键"),
       t(
-        "Press the layer switch, then test a key. If two layers match, check the indicator lights.",
+        "Press the layer switch, then test a key. If multiple layers match, check the indicator lights.",
         "短按切层键后再试。若显示多个层号，请看旋钮旁的指示灯。",
       ),
     ],
     [
-      t("Missing keys", "按键失灵"),
-      t(
-        "USB uses layer 1. Bluetooth uses layer 3. Reconnect if a key stays silent.",
-        "有线用第一层，蓝牙用第三层。无信号时重新连接。",
-      ),
+      t("Missing keys", "按键无响应"),
+      platform === "windows"
+        ? t(
+            "USB uses layer 1; Bluetooth uses layer 3. Reconnect if a key stays silent.",
+            "有线用第 1 层，蓝牙用第 3 层。若某个按键无响应，请重新连接。",
+          )
+        : t(
+            "USB uses layer 1. Reconnect if a key stays silent.",
+            "有线用第 1 层。若某个按键无响应，请重新连接。",
+          ),
     ],
     [
       t("USB light", "接口灯"),
       t(
-        "Red to green may mean fully charged.",
-        "红转绿可能表示充满电，与背光独立。",
+        "Red to green may mean fully charged. Separate from the backlight.",
+        "红转绿可能表示已充满电，与按键背光相互独立。",
       ),
     ],
   ]) {
@@ -1744,23 +1779,23 @@ function radioSetup() {
   const restore = !!device.radioBackup;
   const action = button(
     restore
-      ? t("Restore layer 3", "恢复第三层")
-      : t("Set up layer 3", "设置第三层"),
+      ? t("Restore layer 3", "恢复第 3 层")
+      : t("Set up layer 3", "配置第 3 层"),
     () => {
       openDialog(
         restore
-          ? t("Restore the six keys on layer 3?", "恢复第三层六个键位？")
-          : t("Replace six keys on layer 3?", "替换第三层六个键位？"),
+          ? t("Restore the six keys on layer 3?", "恢复第 3 层的六个键位？")
+          : t("Replace six keys on layer 3?", "替换第 3 层的六个键位？"),
         "<p>" +
           t(
-            "Keep USB connected for 7 seconds. A failed check can leave a partial update. Layers 1 and 2 are untouched.",
-            "请保持 USB 连接约 7 秒。回读失败时可能只更新部分按键。第一、二层不变。",
+            "Keep USB connected for about 7 seconds. A failed check can leave a partial update. Layers 1 and 2 are untouched.",
+            "请保持 USB 连接约 7 秒。若回读失败，可能只更新了部分按键。第 1、2 层不受影响。",
           ) +
           "</p>",
         [
           button(t("Back", "返回"), radioSetup),
           button(
-            restore ? t("Restore", "恢复") : t("Back up & write", "备份并写入"),
+            restore ? t("Restore", "确认恢复") : t("Back up & write", "备份并写入"),
             () => {
               closeDialog();
               $("setupbar").hidden = false;
@@ -1785,18 +1820,18 @@ function radioSetup() {
     t("Wireless setup", "无线设置"),
     "<p>" +
       t(
-        "1. Connect USB to set up layer 3. This uses Ctrl + Shift + Alt + F6–F11. These shortcuts also reach other apps.",
-        "1. 接入 USB 设置第三层。组合键 Ctrl + Shift + Alt + F6–F11 也会传给前台应用。",
+        "1. Connect USB to set up layer 3. Bluetooth sends Ctrl + Shift + Alt + F6–F11, which also reach other apps.",
+        "1. 接入 USB 配置第 3 层。蓝牙会发送 Ctrl + Shift + Alt + F6–F11，这些组合键也会传给前台应用。",
       ) +
       "</p><p>" +
       t(
         "2. Turn on the wireless switch. In Windows Bluetooth settings, pair MINI-KEYBOARD.",
-        "2. 打开无线开关，在 Windows 蓝牙设置中配对 MINI-KEYBOARD。",
+        "2. 打开设备无线开关，在 Windows 蓝牙设置中配对 MINI-KEYBOARD。",
       ) +
       "</p><p>" +
       t(
-        "3. Unplug USB. Select layer 3 and press a key to verify. Lighting controls are disabled on Bluetooth.",
-        "3. 拔线后切到第三层，按键验证。蓝牙模式禁用灯光设置。",
+        "3. Unplug USB, select layer 3 and press a key to verify. Lighting is unavailable over Bluetooth.",
+        "3. 拔下 USB 并切到第 3 层，按任意键验证。蓝牙模式下不支持灯光控制。",
       ) +
       "</p>",
     [button(t("Back", "返回"), devices), action],
@@ -1835,6 +1870,7 @@ function devices() {
   const guide = button(t("Test keys", "按键检测"), padGuide);
   guide.id = "padLink";
   guide.prepend(glyph("key"));
+  guide.append(glyph("chevron"));
   $("diagnostic").after(guide);
   orientationPicker();
   deviceSummary();
@@ -1846,7 +1882,10 @@ function deviceSummary() {
   if (!device.codes && bluetooth) {
     txt(
       "diagnostic",
-      t("Bluetooth · Lighting disabled", "蓝牙已连接 · 灯光已禁用"),
+      t(
+        "Bluetooth connected · Lighting unavailable",
+        "蓝牙已连接 · 灯光不可用",
+      ),
     );
     return;
   }
@@ -1854,10 +1893,12 @@ function deviceSummary() {
     "diagnostic",
     message(device.error) ||
       (!device.codes
-        ? t("Connect via USB", "请连接 USB")
+        ? platform === "windows"
+          ? t("Connect via USB or Bluetooth", "请连接 USB 或蓝牙")
+          : t("Connect via USB", "请连接 USB")
         : ["USB", device.backup ? t("Keys backed up", "键位已备份") : null]
             .filter(Boolean)
-            .join("  ·  ")),
+            .join(" · ")),
   );
 }
 $("device").onclick = devices;
@@ -1870,10 +1911,10 @@ function learn(codes) {
       : codes.length + 1 + " / 6 · " + controls[codes.length],
     "<p>" +
       t(
-        "Keep this window focused. Use only the pad, one press or one dial step at a time. No changes yet.",
-        "请保持窗口在前台，仅操作小键盘。每次按一下或转一格。此步骤不改设备。",
+        "Keep this window focused and use only the pad, one press or dial step at a time. Nothing is written yet.",
+        "请保持窗口在前台，仅操作小键盘，每次按一下或转一格。此步骤不会写入设备。",
       ) +
-      '</p><pre id="mapping"></pre>',
+      '</p><div id="mapping"></div>',
     [
       button(t("Restart", "重新开始"), () => send("calibrate")),
       done
@@ -1886,19 +1927,22 @@ function learn(codes) {
     ],
     "learn",
   );
-  txt(
-    "mapping",
-    controls
-      .map(
-        (n, i) =>
-          n +
-          "    " +
-          (codes[i]
-            ? String.fromCharCode(codes[i] + 61) + " → F" + (13 + positionOf(i))
-            : "·"),
-      )
-      .join("\n"),
-  );
+  controls.forEach((label, i) => {
+    const row = document.createElement("div");
+    const recorded = codes[i];
+    const current = !done && i === codes.length;
+    row.className = recorded ? "done" : current ? "current" : "";
+    const nameEl = document.createElement("span");
+    nameEl.textContent = label;
+    const val = document.createElement("code");
+    val.textContent = recorded
+      ? String.fromCharCode(recorded + 61) + " → F" + (13 + positionOf(i))
+      : current
+        ? t("Press or turn…", "请操作…")
+        : "—";
+    row.append(nameEl, val);
+    $("mapping").append(row);
+  });
 }
 function confirmWrite(restore) {
   openDialog(
@@ -1910,8 +1954,8 @@ function confirmWrite(restore) {
       : t("Back up and write F13–F18?", "备份并写入 F13–F18？"),
     "<p>" +
       t(
-        "Experimental. Only six slots on layer 1 are changed. Close other utilities and keep USB connected for about 7 seconds. Stops at the first mismatch. Partial writes are possible.",
-        "实验功能。仅操作第一层六个槽位。请关闭官方工具，保持 USB 连接约 7 秒。回读不符会立即停止，可能部分写入。",
+        "Experimental. Only six slots on layer 1 are changed. Close other utilities and keep USB connected for about 7 seconds. Stops at the first mismatch; partial writes are possible.",
+        "实验功能。仅操作第 1 层六个槽位。请关闭厂商工具，保持 USB 连接约 7 秒。若回读不符会立即停止，可能只写入部分按键。",
       ) +
       "</p>",
     [

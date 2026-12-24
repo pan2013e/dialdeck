@@ -50,70 +50,70 @@ const api = [
     "agent(action: string)",
     "agent('${review}')",
     "Uses the foreground app, even when pinned.\n" + agentList,
-    "按实际前台进程选择动作，固定配置时也一样。\n" + agentList,
+    "按实际前台进程选择对应快捷键，固定配置时同样生效。\n" + agentList,
   ],
   [
     "sequence",
     "sequence(...chords: string[])",
     "sequence('${Mod+K}', '${Mod+S}')",
     "Send shortcuts in order. Up to 12 steps total. No delay.",
-    "依次发送快捷键，共用 12 步上限，无延时。",
+    "按顺序连续发送快捷键，共用 12 步上限，无延时。",
   ],
   [
     "repeat",
     "repeat(count: number, chord: string)",
     "repeat(${2}, '${Down}')",
     "Repeat a shortcut 1–12 times.",
-    "重复组合键 1–12 次。",
+    "重复发送同一快捷键 1–12 次。",
   ],
   [
     "text",
     "text(value: string)",
     "text('${Hello}')",
     "Type one line at the caret. Up to 1024 UTF-8 bytes.",
-    "在光标处输入一行文字，最多 1024 个 UTF-8 字节。",
+    "在光标处输入一行文本，最多 1024 个 UTF-8 字节。",
   ],
   [
     "scroll",
     "scroll(lines: number)",
     "scroll(${ctx.delta})",
     "Integer from −20 to 20. Positive scrolls down.",
-    "垂直滚动 −20 至 20 行，取整数，正数向下。",
+    "垂直滚动 −20 至 20 行（整数），正数向下。",
   ],
   [
     "media",
     "media(name: string)",
     "media('${PlayPause}')",
-    media.join(", "),
-    "音量、静音、播放及切歌。" + media.join("、"),
+    "Volume, mute and playback controls: " + media.join(", "),
+    "音量、静音、播放及切歌：" + media.join("、"),
   ],
   [
     "show",
     "show(message: string)",
     "show('${Ready}')",
     "Show a brief notification in the open panel. Last call wins, up to 300 UTF-8 bytes.",
-    "在打开的面板右下角显示通知。最后一次调用有效，最多 300 个 UTF-8 字节。",
+    "在打开的面板右下角显示通知。多次调用以最后一次为准，最多 300 个 UTF-8 字节。",
   ],
   [
     "http",
     "http(event: string, data?: JSON)",
     "http('${focus}', { input: ctx.input })",
-    "One local POST per trigger on a matching rule. Event 1–80 bytes, JSON ≤4096 bytes, 250 ms cooldown. Enable the port in Rules.",
-    "在匹配规则中授权本机端口。每次限一个事件，名称 1–80 字节，JSON 最多 4096 字节，间隔 250 毫秒。",
+    "Send one local POST per trigger on a matching rule. Event 1–80 bytes, JSON ≤4096 bytes, 250 ms cooldown. Enable a local port in Matching rules.",
+    "向匹配规则中配置的本机端口发送一次 POST 请求。事件名 1–80 字节，JSON ≤4096 字节，间隔 250 毫秒。",
   ],
   [
     "rgb",
     "rgb(key: 1 | 2 | 3 | 'all', hex: string | null)",
     "rgb(${1}, '${#0088FF}')",
-    "Keys count from the left. Use #RRGGBB or null for off. Calls merge. Do not mix with led(). USB only, script permission required, 5 s cooldown.",
-    "从左到右编号。#RRGGBB 设色，null 关灯。多次调用合并，不能与 led() 混用。需脚本授权，间隔 5 秒，蓝牙跳过。",
+    "Keys count from the left. Use #RRGGBB or null for off. Calls merge. Do not mix with led(). USB only, script lighting permission required, 5 s cooldown.",
+    "按键从左到右编号（1–3 或 'all'）。#RRGGBB 设色，null 关灯。多次调用会合并，不能与 led() 混用。需授权脚本灯光，间隔 5 秒，仅限 USB。",
   ],
   [
     "led",
     "led(mode: number)",
     "led(${1})",
     "0 off, 1 static, 2–5 experimental. Requires script lighting permission on a matching app. USB only, 5 s cooldown. Do not mix with rgb().",
-    "0 关灯，1 常亮，2–5 为实验灯效。需命中应用并授权脚本灯光，间隔 5 秒。蓝牙跳过，不能与 rgb() 混用。",
+    "0 关灯，1 常亮，2–5 为实验灯效。需匹配应用并授权脚本灯光，间隔 5 秒，仅限 USB，不能与 rgb() 混用。",
   ],
 ].map(([name, signature, insert, en, zh]) => ({
   name,
@@ -130,7 +130,7 @@ const fields = [
     "Normalized process name, e.g. codex.",
     "规范化的前台进程名，例如 codex。",
   ],
-  ["profile", "string", "Saved profile name.", "保存的配置名。"],
+  ["profile", "string", "Saved profile name.", "已保存的配置名。"],
   [
     "platform",
     "string",
@@ -163,7 +163,7 @@ const shared = {
   group: "",
   insert: "state",
   en: "Shared by all six controls in this profile. Up to 4096 JSON bytes. Saving mappings or restarting clears state. Test starts empty.",
-  zh: "当前配置的六个动作共享，JSON 上限 4096 字节。保存映射或重启后清空，试运行从空状态开始。",
+  zh: "当前配置的六个动作共享此对象，JSON 上限 4096 字节。保存映射或重启后会清空，试运行从空状态开始。",
 };
 window.deckDocs = [...api, ...fields, shared];
 function help(d, zh) {
@@ -229,7 +229,7 @@ function valueOptions(context, app, zh, systemChord) {
           apply: i === 3 ? quoted(label) : label,
           detail: (zh
             ? ["左", "中", "右", "全部"]
-            : ["Left", "Middle", "Right", "All"])[i],
+            : ["Left", "Center", "Right", "All"])[i],
         }));
   }
   if (method === "led" && !quote)
@@ -323,6 +323,22 @@ window.mountEditor = (
     { hoverTime: 300 },
   );
   const appearance = new Compartment();
+  const idleSignature = () =>
+    isZh()
+      ? "Ctrl+Space 触发补全 · Tab 插入"
+      : "Ctrl+Space suggestions · Tab insert";
+  const updateSignature = (state) => {
+    const m = state
+      .sliceDoc(
+        Math.max(0, state.selection.main.head - 160),
+        state.selection.main.head,
+      )
+      .match(/deck\.(\w+)\([^)]*$/);
+    const d = m && api.find((x) => x.name === m[1]);
+    document.getElementById("signature").textContent = d
+      ? "deck." + d.signature
+      : idleSignature();
+  };
   const light = syntaxHighlighting(defaultHighlightStyle);
   let dark = document.documentElement.dataset.theme === "dark";
   const extensions = () => [
@@ -358,18 +374,7 @@ window.mountEditor = (
     ]),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) onChange(u.state.doc.toString());
-      if (u.selectionSet || u.docChanged) {
-        const m = u.state
-          .sliceDoc(
-            Math.max(0, u.state.selection.main.head - 160),
-            u.state.selection.main.head,
-          )
-          .match(/deck\.(\w+)\([^)]*$/);
-        const d = m && api.find((x) => x.name === m[1]);
-        document.getElementById("signature").textContent = d
-          ? "deck." + d.signature
-          : "Ctrl + Space  ·  Tab ↹";
-      }
+      if (u.selectionSet || u.docChanged) updateSignature(u.state);
     }),
   ];
   const view = new EditorView({ parent, extensions: extensions() });
@@ -385,8 +390,10 @@ window.mountEditor = (
       view.setState(
         EditorState.create({ doc: value, extensions: extensions() }),
       );
-      document.getElementById("signature").textContent =
-        "Ctrl + Space  ·  Tab ↹";
+      updateSignature(view.state);
+    },
+    refreshHint() {
+      updateSignature(view.state);
     },
     view,
     help: (d, zh) => help(entry(d), zh),

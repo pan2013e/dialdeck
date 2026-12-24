@@ -71,7 +71,7 @@ function appLights() {
     text.textContent = name(p.name);
     const status = document.createElement("small");
     status.textContent = p.disabled
-      ? t("Using Everyday", "沿用日常")
+      ? t("Using Everyday", "已改用日常")
       : p.scene?.enabled
         ? t("On entry", "切入时应用")
         : t("Off", "未启用");
@@ -79,9 +79,12 @@ function appLights() {
     if (p.scene)
       for (const z of p.scene.palette) {
         const dot = document.createElement("i");
-        dot.style.background = z.enabled
-          ? colorText(z.color.map((c) => Math.round((c * z.brightness) / 100)))
-          : "#333";
+        const lit = z.enabled && z.brightness > 0 && z.color.some(Boolean);
+        dot.classList.toggle("unlit", !lit);
+        if (lit)
+          dot.style.background = colorText(
+            z.color.map((c) => Math.round((c * z.brightness) / 100)),
+          );
         el.append(dot);
       }
     el.append(status, glyph("palette"));
@@ -90,7 +93,10 @@ function appLights() {
   txt(
     "sceneHint",
     profiles.length
-      ? t("Everyday leaves the last colors in place.", "切回日常时保留灯光。")
+      ? t(
+          "Switching to Everyday keeps the current colors.",
+          "切回「日常」时保持当前灯光不变。",
+        )
       : t("Add an app first.", "请先添加应用。"),
   );
 }
@@ -116,7 +122,7 @@ function editLights(index = 0) {
   openDialog(
     target
       ? t("Lighting · ", "灯光 · ") + name(target.name)
-      : t("Key lighting", "按键灯光"),
+      : t("Key lighting", "逐键调色"),
     '<div id="zones"></div><div class="row zoneHeading"><strong id="zoneName"></strong><label class="switch"><input type="checkbox" id="zoneEnabled"><span></span></label></div>' +
       '<div id="colorRow"><input type="color" id="zoneColor"><input id="zoneHex" maxlength="7" autocomplete="off" spellcheck="false"><button id="sameColor"></button></div>' +
       '<div id="swatches"></div><div class="levelRow"><label for="zoneLevel" id="levelLabel"></label><input type="range" id="zoneLevel" min="0" max="100" step="1"><output id="percent"></output></div>' +
@@ -138,7 +144,7 @@ function editLights(index = 0) {
         t("Apply on entry", "切入时应用"),
         t(
           "Automatic mode applies these colors after you stay in the app for 1.2 seconds. Switching to Everyday keeps them. USB only.",
-          "自动模式下在目标应用停留 1.2 秒后换色。切回日常会保留上次配色。仅限 USB。",
+          "自动切换模式下，在目标应用停留 1.2 秒后应用此配色。切回「日常」时保持当前灯光不变。仅限 USB。",
         ),
       ),
     );
@@ -150,8 +156,8 @@ function editLights(index = 0) {
     helpButton(
       t("Link brightness", "联动亮度"),
       t(
-        "Move the slider to adjust brightness on all three keys without replacing their colors. Match all also copies color and power.",
-        "滑块同时调整三个按键的亮度，保留各自颜色。「同步到全部」还会复制颜色和开关状态。",
+        "Move the slider to adjust brightness on all three keys without changing their colors. Match all also copies color and power.",
+        "拖动滑块可同时调整三个按键的亮度，并保留各自颜色。「同步到全部」还会复制颜色和开关状态。",
       ),
     ),
   );
@@ -161,10 +167,13 @@ function editLights(index = 0) {
     "ledNote",
     target
       ? t(
-          "Experimental · Auto only · 1.2 s delay · 15 s cooldown",
-          "实验功能 · 仅限自动模式 · 延迟 1.2 秒 · 冷却 15 秒",
+          "Experimental · Automatic mode only · 1.2 s delay · 15 s cooldown",
+          "实验功能 · 仅限自动切换模式 · 延迟 1.2 秒 · 冷却 15 秒",
         )
-      : t("Layer 1 · Colors may persist.", "第一层 · 配色可能长期保留"),
+      : t(
+          "Layer 1 only · Colors stay on the pad until changed",
+          "仅限第 1 层 · 配色会保留在设备上，直到下次修改",
+        ),
   );
   $("zoneEnabled").ariaLabel = t("Enable selected key", "当前按键开关");
   $("zoneColor").ariaLabel = t("Choose a color", "选择颜色");
@@ -309,7 +318,7 @@ function lightControls() {
     b.prepend(glyph(icon));
     box.querySelector(".lightButtons").append(b);
   }
-  const customize = button(t("Colors", "逐键调色"), () => editLights());
+  const customize = button(t("Key lighting", "逐键调色"), () => editLights());
   customize.id = "customRGB";
   customize.prepend(glyph("palette"));
   const scenes = button(t("App lighting", "应用灯光"), appLights);
@@ -321,7 +330,10 @@ function lightControls() {
     "lightHint",
     wirelessOnly()
       ? t("USB only", "仅限 USB")
-      : t("Layer 1 · On uses saved colors.", "仅第一层 · 开灯沿用上次配色"),
+      : t(
+          "Layer 1 only · Turning on restores saved colors",
+          "仅限第 1 层 · 开灯将沿用上次配色",
+        ),
   );
   updateLightControls();
 }

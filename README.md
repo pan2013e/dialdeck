@@ -115,7 +115,7 @@ Choose **Mini 3 + 1 → Dial on left / Dial on right**. Right is the default. Ke
 ### Bluetooth on Windows
 
 1. Close the vendor software. Start with working F13–F18 controls on USB layer 1. Choose **Mini 3 + 1 → Wireless → Set up layer 3**. Skip this step if already configured. It backs up six letter assignments and replaces only those slots on layer 3. This is a hardware write. Keep USB connected until verification finishes.
-2. Enable the wireless switch. In Windows Bluetooth settings add **MINI-KEYBOARD**. Disconnect USB and select layer 3 on the pad. Open **Test keys** and press a key to verify **Bluetooth · L3**.
+2. Enable the wireless switch. In Windows Bluetooth settings add **MINI-KEYBOARD**. Disconnect USB and select layer 3 on the pad. Open **Test keys** and press a key to verify **Bluetooth · Layer 3**.
 3. Try the six controls in **Test keys**. The tested Bluetooth keyboard descriptor accepts ordinary keyboard usages up to 101. F13–F18 are outside this range. The third layer sends Ctrl + Shift + Alt with F6 through F11 in physical key and dial order. These combinations also reach the focused application. Check for conflicts. DialDeck waits for release before executing your action. If a key repeats continuously, turn the wireless switch off, release all keys, then reconnect.
 4. Bluetooth mode disables lighting and skips script LED calls. The tested pad turns off the backlight on unplug. Configuration and restore require USB. **Wireless → Restore layer 3** uses the local wireless-layer.json backup. The regular Restore keys button affects layer 1 only.
 
@@ -133,7 +133,7 @@ Each control gains a check mark when its signal arrives. If a wired pad types le
 
 ### Backlight
 
-Click **Mini 3 + 1** for master power or **Colors**. The three tiles follow left-to-right order on the tested pad. Select one to change its power, color or brightness. Use the color picker, a swatch or #RRGGBB. **Match all** copies this key's color, brightness and enabled state. **Link brightness** changes only the levels. Click **Apply** to send a single layer-1 update via USB.
+Click **Mini 3 + 1** for master power or **Key lighting**. The three tiles follow left-to-right order on the tested pad. Select one to change its power, color or brightness. Use the color picker, a swatch or #RRGGBB. **Match all** copies this key's color, brightness and enabled state. **Link brightness** changes only the levels. Click **Apply** to send a single layer-1 update via USB.
 
 ![Per-key RGB and brightness](docs/screenshots/en-rgb.webp)
 
@@ -157,7 +157,7 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 *截图使用 Windows 界面和示例配置。左侧高亮的是正在编辑的配置，左下角显示生效配置。*
 
-**安装与启动**　从托盘退出旧版。Windows 用户可运行当前用户安装包，从开始菜单打开 DialDeck。便携版请整体解压，保留同目录的 DLL。需要 WebView2 Runtime。程序未签名。可在系统的“已安装的应用”中卸载，个人配置和备份会保留。界面默认跟随系统，左下角可切换语言或重新打开新手向导。
+**安装与启动**　请先从系统托盘退出旧版。Windows 用户可运行当前用户安装包，从开始菜单打开 DialDeck。便携版请整体解压，保留同目录的 DLL。需要 WebView2 Runtime。程序未签名。可在系统的「已安装的应用」中卸载，个人配置和备份会保留。界面默认跟随系统，左下角可切换语言或重新打开新手向导。
 
 <details>
 <summary>查看首次启动向导</summary>
@@ -166,17 +166,17 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 </details>
 
-**外观与托盘**　点击左上角 DialDeck 旁的显示器、太阳或月亮图标，或者左下角的地球图标，打开“偏好设置”。外观可选跟随系统、浅色或深色，语言可选跟随系统、简体中文或 English。默认跟随系统，只保存在本机。切换外观时编辑器保留文本及撤销记录。
+**外观与托盘**　点击左上角 DialDeck 旁的显示器、太阳或月亮图标，或者左下角的地球图标，打开「偏好设置」。外观可选跟随系统、浅色或深色，语言可选跟随系统、简体中文或 English。默认跟随系统，只保存在本机。切换外观时编辑器保留文本及撤销记录。
 
 ![外观选项与深色模式](docs/screenshots/zh-appearance.webp)
 
 Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebView2，Rust 进程继续响应按键、运行脚本和匹配应用。存在无效修改时保留界面以免丢稿。重新打开托盘窗口会有短暂加载。最小化不会释放界面。
 
-**窗口内存**　Windows 版在界面空闲 8 秒后请求 WebView2 降低内存占用，操作时恢复正常。仅查看快捷键时无需加载 CodeMirror。偏好设置里的“低内存模式”使用软件渲染，重启后生效。它只影响 DialDeck。此选项依赖 WebView2 的实验性参数，可能增加重绘时的 CPU 开销。若滚动不流畅，关闭后重启即可。
+**窗口内存**　Windows 版在界面空闲 8 秒后请求 WebView2 降低内存占用，操作时恢复正常。仅查看快捷键时无需加载 CodeMirror。偏好设置里的「低内存模式」使用软件渲染，重启后生效。它只影响 DialDeck。此选项依赖 WebView2 的实验性参数，可能增加重绘时的 CPU 开销。若滚动不流畅，关闭后重启即可。
 
-**设置键盘**　退出官方工具，用 USB 连接设备并切到第一层。在「Mini 3 + 1」中选择旋钮位置，点击「开始校准」。已配置的设备可直接进入「按键检测」。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
+**设置键盘**　退出厂商工具，用 USB 连接设备并切到第 1 层。在「Mini 3 + 1」中选择旋钮位置，点击「开始校准」。已配置的设备可直接进入「按键检测」。原始六个动作须能输出不同的字母且在第 1 层唯一。依次按键和转动旋钮，核对顺序。
 
-**硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
+**硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第 1 层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择「恢复原始键位」。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
 
 **旋钮位置**　点「Mini 3 + 1」选择旋钮靠右（默认）或靠左。键号始终从左到右排列。翻转后，外侧两键的动作、校准顺序、信号检测和下次发送的配色一起翻转。顺逆时针动作保持不变。方向保存在本机。
 
@@ -184,10 +184,10 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **Windows 蓝牙连接**
 
-1. 首次设置用 USB 接入，确认第一层 F13–F18 可用。打开「Mini 3 + 1 → 无线设置 → 设置第三层」。若已配置请跳过。程序备份第三层六个字母键位并改写这六个位置，回读完成前不要拔线。
-2. 打开无线开关，在 Windows 蓝牙设置里添加 MINI-KEYBOARD。拔下 USB，切到第三层。打开「按键检测」，按一下键应显示「蓝牙 · 第 3 层」。
+1. 首次设置用 USB 接入，确认第 1 层 F13–F18 可用。打开「Mini 3 + 1 → 无线设置 → 配置第 3 层」。若已配置请跳过。程序备份第 3 层六个字母键位并改写这六个位置，回读完成前不要拔线。
+2. 打开无线开关，在 Windows 蓝牙设置里添加 MINI-KEYBOARD。拔下 USB，切到第 3 层。打开「按键检测」，按一下键应显示「蓝牙 · 第 3 层」。
 3. 在「按键检测」里逐一检查。蓝牙使用 Ctrl + Shift + Alt 搭配 F6–F11，松开后执行映射。前台应用也能收到这些组合键，注意快捷键冲突。若发生持续连发，关掉无线开关，松开所有按键后重连。
-4. 实测设备拔线会自行熄灯。无线时禁用灯光设置，脚本跳过灯光指令。接回 USB 后可在「无线设置」中用 wireless-layer.json 恢复第三层，普通的「恢复原始键位」只影响第一层。
+4. 实测设备拔线会自行熄灯。无线时禁用灯光设置，脚本跳过灯光指令。接回 USB 后可在「无线设置」中用 wireless-layer.json 恢复第 3 层，普通的「恢复原始键位」只影响第 1 层。
 
 无线连接时，设备卡片显示 Windows 上报的电量。软件每分钟检查一次缓存，实际数值取决于设备的上报频率。「—」表示暂无有效读数。
 
@@ -195,11 +195,11 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **按键检测**　打开「控制布局 → 按键检测」，逐个测试三个键和旋钮。Windows 下，这个检测窗口显示最近一次按键信号匹配的层。主界面只显示连接状态和无线电量。切层后按一下键再看结果，重连会清空判断。若显示「2/3 层」，说明两层的这个键码相同，需看旋钮旁的指示灯。
 
-按下按键或操作旋钮，对应项目会打勾。若有线小键盘开始输出字母，短按切层键回到第一层。若单键没有信号，先拔插 USB。「恢复原始键位」会移除 DialDeck 的有线映射。
+按下按键或操作旋钮，对应项目会打勾。若有线小键盘开始输出字母，短按切层键回到第 1 层。若单键没有信号，先拔插 USB。「恢复原始键位」会移除 DialDeck 的有线映射。
 
 ![按键检测](docs/screenshots/zh-guide.webp)
 
-**按键背光**　点击左上角「Mini 3 + 1」开灯、关灯或进入「逐键调色」。三个按键按实测的从左到右顺序排列。选中一个键，使用独立开关、色块、取色器或十六进制颜色值。调整亮度滑块时只更新预览，点击「应用」才向第一层写入。两次发送间隔至少 5 秒。
+**按键背光**　点击左上角「Mini 3 + 1」开灯、关灯或进入「逐键调色」。三个按键按实测的从左到右顺序排列。选中一个键，使用独立开关、色块、取色器或十六进制颜色值。调整亮度滑块时只更新预览，点击「应用」才向第 1 层写入。两次发送间隔至少 5 秒。
 
 ![设备面板](docs/screenshots/zh-light.webp)
 
@@ -207,23 +207,23 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 「同步到全部」复制所选键的颜色、亮度和开关；勾选「联动亮度」后，滑块只同步亮度，保留各键颜色。亮度通过线性缩放 RGB 实现，并非实测光照强度。关灯会保留配色，开灯复用配色，若三键全暗则重新点亮。手动应用的配色记录在本机 backlight.json。启动、重连均不重写灯光。「恢复原始键位」只恢复映射。
 
-**应用灯光**　右键应用，或在设备面板打开「应用灯光」。选好颜色，勾选「切入时应用」并保存。该实验功能默认关闭。自动模式下，检测到切换并停留至少 1.2 秒后，才应用第一层配色。快速切换只保留最后一个目标，颜色相同会跳过，自动发送至少间隔 15 秒。暂停、固定配置或停用规则会停止跟随。回到日常时保留上次灯光。导入导出保留配色，自动应用需重新开启。
+**应用灯光**　右键应用，或在设备面板打开「应用灯光」。选好颜色，勾选「切入时应用」并保存。该实验功能默认关闭。自动模式下，检测到切换并停留至少 1.2 秒后，才应用第 1 层配色。快速切换只保留最后一个目标，颜色相同会跳过，自动发送至少间隔 15 秒。暂停、固定配置或停用规则会停止跟随。回到日常时保留上次灯光。导入导出保留配色，自动应用需重新开启。
 
 ![应用配色](docs/screenshots/zh-scene.webp)
 
-三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。有线使用第一层，蓝牙使用第三层。
+三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。有线使用第 1 层，蓝牙使用第 3 层。
 
 **检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。有效编辑会自动保存，切到目标应用即可触发。快捷键或脚本无效时，仍执行上一次有效配置。关闭窗口后可驻留托盘。若无反应，请检查当前层、按键信号、暂停状态和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
 
-**预设与自动切换**　新用户仅启用日常。点击“添加应用”从当前系统支持的预设中选择，或点加号自定义。切到目标应用再切回来，从最近进程选择，复制喜欢的初始动作。无需固定安装路径。进程与标题均填写时需同时命中。默认按子串匹配，等号前缀表示完全匹配，竖线分隔备选词。优先匹配含标题的规则，再按列表顺序。Camera Raw 如未匹配，可调整标题或固定配置。命令行 Agent 应匹配宿主终端和可区分的标题。
+**预设与自动切换**　新用户仅启用「日常」。点击「添加应用」从当前系统支持的预设中选择，或点「+」创建自定义应用。切到目标应用再切回来，从最近进程选择，并复制喜欢的初始动作。无需固定安装路径。进程与标题均填写时需同时命中。默认按子串匹配，等号前缀表示精确匹配，竖线分隔备选词。优先匹配含标题的规则，再按列表顺序。Camera Raw 如未匹配，可调整标题或固定配置。命令行 Agent 应匹配宿主终端和可区分的标题。
 
 ![在添加应用窗口中搜索预设，或从左下角添加自定义应用](docs/screenshots/zh-profiles.webp)
 
-以 VS Code 为例，在“最近使用的应用”选择 `code`，进程名会自动填为 `=code`。在“复制动作自”选择 VS Code，点击“添加配置”，等待“已自动保存”。
+以 VS Code 为例，在「最近使用的应用」选择 `code`，进程名会自动填为 `=code`。在「初始动作」选择 VS Code，点击「添加配置」，等待「已自动保存」。
 
 ![自定义 VS Code 映射，按进程名精确匹配](docs/screenshots/zh-rules.webp)
 
-**配置菜单**　右键侧栏配置、右键标题，或点击右上角「…」。选择「匹配规则…」可编辑应用规则。「改用日常映射」会保留当前动作，选择「恢复独立映射」即可切回。要让所有应用共用一套动作，选「固定使用此配置」。在运行模式中选「自动切换」恢复匹配。
+**配置菜单**　右键侧栏配置、右键标题，或点击右上角「…」。选择「匹配规则…」可编辑应用规则。「改用日常映射」会保留当前动作，选择「恢复独立映射」即可切回。要让所有应用共用一套动作，选「固定使用此配置」。在运行模式中选「自动切换」即可恢复自动匹配。
 
 ![配置菜单](docs/screenshots/zh-profileMenu.webp)
 
@@ -231,13 +231,13 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **重置与删除**　「重置全部动作…」保留规则，恢复对应预设。没有对应预设时复制当前日常动作。重置日常会恢复内置默认值。「删除配置…」需确认，日常不可删除。
 
-**试写脚本**　在 Codex 配置点击“按下旋钮 → JavaScript”，输入 `deck.` 查看函数签名、参数和用法。按 Tab 插入，按 Esc 关闭菜单。可以从[脚本指南](docs/API.md)复制完整例子并试运行。
+**试写脚本**　在 Codex 配置点击「按下旋钮 → JavaScript」，输入 `deck.` 查看函数签名、参数和用法。按 Tab 插入，按 Esc 关闭菜单。可以从[脚本指南](docs/API.md)复制完整例子并试运行。
 
 ![输入 deck. 后显示补全菜单和所选方法的文档](docs/screenshots/zh-suggest.webp)
 
 **侧栏与右键**　左下角运行模式区显示生效配置，悬停可查看进程匹配。自动模式下，主面板跟随前台应用。未完成编辑、录制快捷键或打开弹窗时保留当前页面。右键配置可固定、停用或删除，右键动作可复制、粘贴、重置或试运行。点击弹窗外空白处或按 Esc 可取消。拖动滑块后在外面松开不会关闭弹窗。输入框和编辑器可选择文字，参考代码可右键复制。
 
-**热插拔与防抖**　断线后重新接入会自动读取设备状态。Windows 监听设备变化，另有后台检测，打开面板时每 1.2 秒一次，释放面板后每 12 秒一次。按键与旋钮按下使用 24 毫秒防抖，旋转同方向使用 5 毫秒，左右方向独立。第一次触发不等待。
+**热插拔与防抖**　断线后重新接入会自动读取设备状态。Windows 监听设备变化，另有后台补检，打开面板时每 12 秒一次，释放面板后每 30 秒一次；其他系统每 1.2 秒轮询一次。第 1 层按键与旋钮按下使用 24 毫秒防抖，首次触发不等待；第 3 层会在完整组合键松开后触发；旋转同方向使用 5 毫秒，左右方向独立。
 
 **设置提示**　在运行模式、进程名、脚本权限等选项旁悬停或点击「?」即可查看帮助。提示会在 8 秒后自动关闭，也可以点 × 或按 Esc。快捷键和补全示例按系统显示 Ctrl 或 Cmd。
 
@@ -245,7 +245,7 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 ![无线电量与通知](docs/screenshots/zh-notifications.webp)
 
-**导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，点击“导入并生效”后立即替换全部配置。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
+**导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，点击「导入并生效」后立即替换全部配置。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
 
 ![导入前核对配置和脚本，确认后载入草稿](docs/screenshots/zh-transfer.webp)
 
