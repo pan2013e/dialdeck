@@ -1,7 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod actions;
 mod device;
+mod hook;
 mod input;
+mod transfer;
 use actions::{Binding, Config};
 use anyhow::{Context, Result, ensure};
 use directories::ProjectDirs;
@@ -34,20 +36,24 @@ enum EventMsg {
     Show,
     Exit,
     Pause,
+    Notice(String),
 }
 
 fn emit(web: &WebView, msg: Value) {
     let _ = web.evaluate_script(&format!("window.receive && window.receive({msg})"));
 }
+
 fn info(web: &WebView, msg: &str) {
     emit(web, json!({"notice":msg}))
 }
+
 fn folder() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("io", "DialDeck", "DialDeck").context("找不到本地配置目录")?;
     let dir = dirs.config_local_dir().to_owned();
     fs::create_dir_all(&dir)?;
     Ok(dir)
 }
+
 fn save(dir: &Path, cfg: &Config) -> Result<()> {
     cfg.validate()?;
     let tmp = dir.join("profiles.tmp");
@@ -55,11 +61,13 @@ fn save(dir: &Path, cfg: &Config) -> Result<()> {
     fs::rename(tmp, dir.join("profiles.json"))?;
     Ok(())
 }
+
 fn get_active() -> Option<(String, String, bool)> {
     let w = active_win_pos_rs::get_active_window().ok()?;
     let app = actions::canonical(&w.process_path.to_string_lossy(), &w.app_name);
     Some((app, w.title, w.process_id == std::process::id() as u64))
 }
+
 fn icon() -> Vec<u8> {
     let mut rgba = Vec::new();
     for y in 0i32..64 {
@@ -77,7 +85,21 @@ fn icon() -> Vec<u8> {
     }
     rgba
 }
+
+fn chinese(pref: &str) -> bool {
+    if pref == "zh" {
+        return true;
+    }
+    if pref == "en" {
+        return false;
+    }
+    sys_locale::get_locale().is_some_and(|s| s.to_ascii_lowercase().starts_with("zh"))
+}
+
 struct App {
+    last_light: Option<Instant>,
+    last_hook: Option<Instant>,
+    recent: Vec<String>,
     dir: PathBuf,
     config: Config,
     states: Vec<Value>,
@@ -88,15 +110,26 @@ struct App {
     last: Option<(String, usize)>,
     proxy: EventLoopProxy<EventMsg>,
     smoke: bool,
+    demo: bool,
     visible: bool,
 }
+
 impl App {
     fn config(&self, web: &WebView) {
         emit(
             web,
-            json!({"config":self.config,"platform":std::env::consts::OS,"smoke":self.smoke}),
+            json!({
+                "config": self.config,
+                "catalog": actions::catalog().profiles,
+                "zh": chinese(&self.config.language),
+                "first": !self.dir.join("welcomed").exists(),
+                "recent": self.recent,
+                "platform": std::env::consts::OS,
+                "smoke": self.smoke
+            }),
         )
     }
+
     fn hardware(&mut self, cmd: &str) -> Result<()> {
         ensure!(!self.busy, "设备忙，请稍候");
         let job = match cmd {
@@ -110,7 +143,7 @@ impl App {
             "restore" => Some(None),
             _ => None,
         };
-        ensure!(!self.smoke || job.is_none(), "只读自检");
+        ensure!(!(self.smoke || self.demo) || job.is_none(), "只读自检");
         self.cal.store(false, Ordering::Relaxed);
         self.codes.clear();
         self.held.fill(false);
@@ -124,10 +157,17 @@ impl App {
                 Some(Err(e)) => Some(format!("{e:#}")),
                 _ => read.as_ref().err().map(|e| format!("{e:#}")),
             };
-            let _=proxy.send_event(EventMsg::Device(json!({"device":{"codes":read.ok(),"backup":dir.join("original.json").is_file(),"error":error,"changed":job.is_some()}})));
+            let device = json!({
+                "codes": read.ok(),
+                "backup": dir.join("original.json").is_file(),
+                "error": error,
+                "changed": job.is_some()
+            });
+            let _ = proxy.send_event(EventMsg::Device(json!({"device": device})));
         });
         Ok(())
     }
+
     fn handle(
         &mut self,
         web: &WebView,
@@ -142,6 +182,20 @@ impl App {
                 self.hardware("read")?;
             }
             "read" => self.hardware("read")?,
+            "welcomed" => {
+                if !self.smoke {
+                    fs::write(self.dir.join("welcomed"), [])?;
+                }
+            }
+            "language" => {
+                let pref = req["language"].as_str().unwrap_or("system");
+                self.config.language = pref.into();
+                if !self.smoke {
+                    save(&self.dir, &self.config)?
+                }
+                emit(web, json!({"zh":chinese(pref),"language":pref}));
+            }
+
             "calibrate" => {
                 ensure!(!self.busy, "设备忙");
                 self.codes.clear();
@@ -168,9 +222,48 @@ impl App {
             "pause" => {
                 self.proxy.send_event(EventMsg::Pause).ok();
             }
+            "import" if !self.smoke && self.visible => {
+                if let Some(file) = rfd::FileDialog::new()
+                    .add_filter("DialDeck", &["json"])
+                    .pick_file()
+                {
+                    let c = transfer::load(&file)?;
+                    emit(web, json!({"imported":c.profiles}));
+                }
+            }
+            "export" if !self.smoke && self.visible => {
+                let cfg: Config = serde_json::from_value(req["config"].clone())?;
+                let text = transfer::export(&cfg)?;
+                if let Some(file) = rfd::FileDialog::new()
+                    .add_filter("DialDeck", &["json"])
+                    .set_file_name("dialdeck.json")
+                    .save_file()
+                {
+                    ensure!(
+                        file.extension()
+                            .is_some_and(|x| x.eq_ignore_ascii_case("json"))
+                            && !file.starts_with(&self.dir),
+                        "Choose a JSON file outside the settings folder"
+                    );
+                    fs::write(file, text)?;
+                    info(
+                        web,
+                        if chinese(&self.config.language) {
+                            "已导出配置"
+                        } else {
+                            "Profiles exported"
+                        },
+                    );
+                }
+            }
             "save" => {
                 let cfg: Config = serde_json::from_value(req["config"].clone())?;
                 if !self.smoke {
+                    cfg.validate()?;
+                    let path = self.dir.join("profiles.json");
+                    if path.exists() {
+                        fs::copy(&path, self.dir.join("previous.json"))?;
+                    }
                     save(&self.dir, &cfg)?
                 } else {
                     cfg.validate()?
@@ -181,7 +274,7 @@ impl App {
                 self.config(web);
                 info(web, "已保存，配置即时生效");
             }
-            "reset" => emit(web, json!({"defaults":actions::defaults()})),
+
             "test" => {
                 let b: Binding = serde_json::from_value(req["binding"].clone())?;
                 let idx = req["index"].as_u64().context("动作无效")? as usize;
@@ -210,11 +303,13 @@ impl App {
         }
         Ok(())
     }
+
     fn hide(&mut self, w: &Window) {
         self.cal.store(false, Ordering::Relaxed);
         self.visible = false;
         w.set_visible(false)
     }
+
     fn learn(&mut self, web: &WebView, k: u8) {
         if self.codes.len() == 6 {
             return;
@@ -226,8 +321,9 @@ impl App {
         self.codes.push(k);
         emit(web, json!({"learn":self.codes}));
     }
+
     fn key(&mut self, web: &WebView, k: u8, down: bool) -> Result<()> {
-        if self.smoke || self.busy {
+        if self.smoke || self.demo || self.busy {
             return Ok(());
         }
         if self.cal.load(Ordering::Relaxed) && self.visible {
@@ -258,18 +354,64 @@ impl App {
                 .is_some_and(|(a, t, own)| !own && a == app && self.config.select(&a, &t) == n),
             "前台应用已改变，跳过本次动作"
         );
+        actions::authorize(p, n, &app, &title, &plan)?;
+        if let Some(mode) = plan.led {
+            ensure!(
+                self.last_light
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5)),
+                "LED cooldown: 5 s"
+            );
+            self.last_light = Some(Instant::now());
+            device::set_effect(mode)?;
+        }
+        if let (Some(event), Some(port)) = (&plan.http, p.port) {
+            ensure!(
+                self.last_hook
+                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(250)),
+                "HTTP cooldown: 250 ms"
+            );
+            self.last_hook = Some(Instant::now());
+            let proxy = self.proxy.clone();
+            let event = event.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = hook::post(port, &event) {
+                    let _ = proxy.send_event(EventMsg::Notice(format!("HTTP · {e}")));
+                }
+            });
+        }
         actions::execute(&plan)?;
         self.states[n] = plan.state;
         emit(
             web,
-            json!({"activity":format!("{} · {}  {}",p.name,b.label,plan.note)}),
+            json!({"activity": format!("{} · {}  {}", p.name, b.label, plan.note)}),
         );
         Ok(())
     }
 }
+
 fn main() -> Result<()> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|v| v == "--validate") {
+        let file = args.next().context("Usage: dialdeck --validate FILE")?;
+        let check = transfer::load(Path::new(&file));
+        if let Some(output) = args.next() {
+            let report = match &check {
+                Ok(c) => json!({"valid":true,"profiles":c.profiles.len()}),
+                Err(e) => json!({"valid":false,"error":format!("{e:#}")}),
+            };
+            use std::io::Write;
+            fs::File::create_new(output)?.write_all(report.to_string().as_bytes())?;
+        }
+        println!("{} profiles", check?.profiles.len());
+        return Ok(());
+    }
     let smoke = std::env::args().any(|v| v == "--smoke-test");
-    let dir = if smoke {
+    let demo = std::env::args().any(|v| v == "--demo");
+    let dir = if demo {
+        let d = std::env::temp_dir().join(format!("dialdeck-demo-{}", std::process::id()));
+        fs::create_dir_all(&d)?;
+        d
+    } else if smoke {
         let d = std::env::current_dir()?.join("target/selftest");
         fs::create_dir_all(&d)?;
         d
@@ -321,10 +463,19 @@ fn main() -> Result<()> {
     };
     let event_loop = builder.build();
     let proxy = event_loop.create_proxy();
+    let size = if demo && std::env::args().any(|x| x == "--compact") {
+        LogicalSize::new(840., 620.)
+    } else {
+        LogicalSize::new(1080., 735.)
+    };
     let window = WindowBuilder::new()
-        .with_title("DialDeck")
+        .with_title(if demo {
+            "DialDeck · Preview"
+        } else {
+            "DialDeck"
+        })
         .with_visible(!smoke)
-        .with_inner_size(LogicalSize::new(1080., 735.))
+        .with_inner_size(size)
         .with_min_inner_size(LogicalSize::new(840., 620.))
         .with_window_icon(Some(tao::window::Icon::from_rgba(icon(), 64, 64)?))
         .build(&event_loop)?;
@@ -332,6 +483,9 @@ fn main() -> Result<()> {
     let mut context = wry::WebContext::new(Some(dir.join("webview")));
     let html = include_str!("../ui/index.html")
         .replace("/*STYLE*/", include_str!("../ui/style.css"))
+        .replace("/*EDITOR*/", include_str!("../ui/editor.bundle.js"))
+        .replace("/*LIBRARY*/", include_str!("../ui/library.js"))
+        .replace("/*ICONS*/", include_str!("../ui/icons.js"))
         .replace("/*LOGIC*/", include_str!("../ui/app.js"));
     let wv = WebViewBuilder::new_with_web_context(&mut context)
         .with_html(html)
@@ -351,7 +505,7 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     input::register(&window)?;
     #[cfg(not(windows))]
-    let _hotkeys = if !smoke {
+    let _hotkeys = if !smoke && !demo {
         match input::register(proxy.clone()) {
             Ok(manager) => Some(manager),
             Err(err) => {
@@ -363,11 +517,28 @@ fn main() -> Result<()> {
         None
     };
     let menu = Menu::new();
-    let show = MenuItem::new("打开 DialDeck", true, None);
-    let pause = MenuItem::new("暂停 / 恢复", true, None);
-    let quit = MenuItem::new("退出", true, None);
+    let zh = chinese(&config.language);
+    let show = MenuItem::new(
+        if zh {
+            "打开 DialDeck"
+        } else {
+            "Open DialDeck"
+        },
+        true,
+        None,
+    );
+    let pause = MenuItem::new(
+        if zh {
+            "暂停 / 恢复"
+        } else {
+            "Pause / Resume"
+        },
+        true,
+        None,
+    );
+    let quit = MenuItem::new(if zh { "退出" } else { "Quit" }, true, None);
     menu.append_items(&[&show, &pause, &quit])?;
-    let tray = if !smoke {
+    let tray = if !smoke && !demo {
         TrayIconBuilder::new()
             .with_icon(tray_icon::Icon::from_rgba(icon(), 64, 64)?)
             .with_tooltip("DialDeck")
@@ -392,6 +563,9 @@ fn main() -> Result<()> {
         let _ = sender.send_event(msg);
     })));
     let mut app = App {
+        last_light: None,
+        last_hook: None,
+        recent: vec![],
         dir,
         states: vec![json!({}); config.profiles.len()],
         config,
@@ -402,6 +576,7 @@ fn main() -> Result<()> {
         last: None,
         proxy,
         smoke,
+        demo,
         visible: !smoke,
     };
     let mut tick = Instant::now();
@@ -425,9 +600,26 @@ fn main() -> Result<()> {
                 }
             }
             Event::UserEvent(msg) => match msg {
+                EventMsg::Notice(s) => info(&web, &s),
                 EventMsg::Ipc(text) => {
+                    let old_lang = app.config.language.clone();
                     if let Err(e) = app.handle(&web, &text, &window, flow) {
                         report(e)
+                    }
+                    if old_lang != app.config.language {
+                        let zh = chinese(&app.config.language);
+                        show.set_text(if zh {
+                            "打开 DialDeck"
+                        } else {
+                            "Open DialDeck"
+                        });
+                        pause.set_text(if zh {
+                            "暂停 / 恢复"
+                        } else {
+                            "Pause / Resume"
+                        });
+                        quit.set_text(if zh { "退出" } else { "Quit" });
+                        app.last = None;
                     }
                     if !warning.is_empty() {
                         info(&web, &std::mem::take(&mut warning))
@@ -482,12 +674,28 @@ fn main() -> Result<()> {
                         if app.last.as_ref() != Some(&(name.clone(), n)) {
                             if let Some(t) = &tray {
                                 let _ = t.set_tooltip(Some(if app.config.paused {
-                                    "DialDeck · 已暂停".into()
+                                    if chinese(&app.config.language) {
+                                        "DialDeck · 已暂停".into()
+                                    } else {
+                                        "DialDeck · Paused".into()
+                                    }
                                 } else {
-                                    format!("DialDeck · {}", app.config.profiles[n].name)
+                                    format!(
+                                        "DialDeck · {}",
+                                        if n == 0 && !chinese(&app.config.language) {
+                                            "Everyday"
+                                        } else {
+                                            &app.config.profiles[n].name
+                                        }
+                                    )
                                 }));
                             }
-                            emit(&web, json!({"active":n,"app":name}));
+                            if !name.is_empty() && !app.smoke {
+                                app.recent.retain(|s| s != &name);
+                                app.recent.insert(0, name.clone());
+                                app.recent.truncate(12);
+                            }
+                            emit(&web, json!({"active":n,"app":name,"recent":app.recent}));
                             app.last = Some((name, n));
                         }
                     }

@@ -1,69 +1,82 @@
 # DialDeck
 
-A Rust controller for a three-key USB macropad with a rotary dial. Switch profiles by foreground app and bind every action to a shortcut or a small JavaScript program. The UI is in Simplified Chinese.
+[![Desktop](https://github.com/pan2013e/dialdeck/actions/workflows/build.yml/badge.svg)](https://github.com/pan2013e/dialdeck/actions/workflows/build.yml)
 
-## 快速开始
+A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same six controls different jobs in each app. Runs locally with an embedded JavaScript editor. English and Simplified Chinese follow your system language.
 
-1. Windows x64 用户请解压整个程序目录，保留旁边的 `WebView2Loader.dll`，双击 `dialdeck.exe`。系统需有 WebView2 Runtime。
-2. USB 接入键盘，退出厂家工具，切到第一层。原生设置限于 `514C:8850`、配置页 `FF00:01`、3 键 1 旋钮、固件标识 11。
-3. 「设置设备 → 开始校准」，按三个键、左转一格、按下旋钮、右转一格。初始六个动作应发出互不相同、能在第一层唯一定位的字母键。核对后自行决定是否写入。也可用厂商工具按相同顺序设为 F13、F14、F15、F16、F17、F18。
-4. 让 DialDeck 在前台，逐一操作，检查列表中的高亮。若无响应，检查当前层和固件对扩展功能键的支持。
-5. 左侧选配置，点动作录制快捷键或编写脚本。「试运行」仅显示计划。保存后切到目标应用使用。关闭窗口后驻留托盘，可从菜单或左下角退出。
+[中文指南](#中文指南) · [JavaScript API](docs/API.md) · [Example profile](examples/portable.json) · [Agent skill](.agents/skills/dialdeck/SKILL.md)
 
-**硬件写入仍属实验功能。** Windows 实机已验证布局和第一层读取。写入、物理触发及恢复尚待实机验证。软件先备份，再逐个修改第一层六个目标槽位并回读。失败时可能部分位置已改变。保持 USB 连接，保留备份，通过「设置设备 → 恢复原始键位」恢复。其他程序写过这些位置时恢复可能被拒绝。无序列号设备请手工配置。
+## Getting started
 
-## 配置
+1. **Install.** On Windows x64, quit any previous copy from its tray menu. Run DialDeck Setup for your user account and open DialDeck from Start. Or extract the entire portable ZIP and keep `WebView2Loader.dll` beside the EXE. Requires WebView2 Runtime. Builds here are unsigned. Uninstall from Settings → Apps. Your mappings and restore data remain in your user profile.
+2. **Explore.** First launch offers a tour. Set language from the lower left, reopen the tour through Guide. Edit offline if the pad is disconnected. Only Everyday is enabled on a fresh profile. Older local profiles are retained.
+3. **Prepare the device.** Close the vendor tool and connect via USB. On layer 1, use its tool to set the three keys to F13, F14, F15 and the dial to F16 left, F17 press, F18 right. Alternatively open Device setup → Calibrate. See the hardware notes before confirming a write.
+4. **Check input.** With DialDeck focused, press each key and turn the dial one detent at a time. Check the highlighted action. Test previews shortcuts and script effects without sending them. Save activates the draft. To actually use an action, focus the destination app. Closing the window keeps the app in the tray where supported. Pause suspends output.
+5. **Make it yours.** Select a control, choose a common action or record a chord. Select JavaScript for code. Type `deck.` for suggestions and hover a function for its signature. The API reference includes insertable examples. Expand the editor for longer scripts.
 
-| 配置 | 1 / 2 / 3 | 左转 / 按下 / 右转 |
-|---|---|---|
-| 日常（Windows） | 截图、剪贴板历史、播放暂停 | 音量减、静音、音量加 |
-| Codex | 下一个待处理会话、代码审查、新会话 | 上一会话、命令菜单、下一会话 |
-| Camera Raw | 循环对比视图、撤销、重做 | 缩小、适合窗口、放大 |
-| Photoshop | 画笔、撤销、重做 | 减小画笔、适合窗口、增大画笔 |
+## Profiles
 
-自动模式按前台进程名和窗口标题进行不区分大小写的子串匹配。同一字段用竖线分隔备选项。标题规则优先，其余按列表顺序，最后回退到日常配置。编辑页和实际配置独立。Camera Raw 通常由 Photoshop 或 Bridge 承载，窗口标题如不含 Camera Raw，可编辑规则或固定配置。Codex 通过桌面快捷键控制，结果取决于焦点和应用的快捷键设置。没有读取会话或自动审批操作。
+Choose **Add app** to browse 19 starting points. These templates do not install, launch or scan applications. Bindings depend on keyboard layout, app version, focus and customized shortcuts. Adjust the process rule and key chords for your environment.
 
-## JavaScript
-
-每个动作都支持同步 JS 函数体。同一段脚本放到旋钮左右转即可根据方向选择快捷键。
-
-```js
-if (ctx.app === "codex") {
-  deck.key(ctx.delta < 0 ? "Ctrl+Shift+Tab" : "Ctrl+Tab")
-} else {
-  deck.media(ctx.delta < 0 ? "VolumeDown" : "VolumeUp")
-}
-```
-
-将下面的脚本放在 Codex 旋钮按下动作，交替打开代码审查和下一个需要处理的会话。
-
-```js
-state.review = !state.review
-deck.key(state.review ? "Ctrl+Shift+G" : "Mod+Alt+A")
-deck.show(state.review ? "审查" : "待处理")
-```
-
-| API | 用途 |
+| Group | Presets |
 |---|---|
-| `ctx.app`, `ctx.profile`, `ctx.platform` | 进程、配置名、系统（windows / macos / linux） |
-| `ctx.input` | key1、key2、key3、left、press、right |
-| `ctx.delta` | 左 −1、右 1、其他 0 |
-| `deck.key(chord)` | 追加快捷键。Mod 在 macOS 对应 Cmd，其他系统对应 Ctrl。支持字母、数字、方向、F1–F12、常用标点与导航键 |
-| `deck.media(name)` | VolumeDown、VolumeUp、Mute、PlayPause、NextTrack、PrevTrack |
-| `deck.show(text)` | 更新界面底部状态 |
-| `state` | 每个配置独立的 JSON 对象。动作间共享，保存配置或重启清空。试运行使用空状态 |
+| AI | Codex, Claude Desktop, Antigravity App |
+| Creative | Photoshop, Camera Raw |
+| Code | VS Code, Cursor |
+| Office | Notepad, Word, Excel, PowerPoint |
+| Web | Chrome, Edge, Firefox, Brave, Safari |
+| Terminal | Windows Terminal, Terminal / iTerm2, GNOME Terminal |
 
-每次启动独立的 QuickJS 上下文，无文件、网络、进程和 DOM API。单次最多 12 个快捷键，状态上限 4 KiB，JS 堆配置为 8 MiB，执行采用约 60 ms 的协作式超时。**只使用可信脚本**。引擎在应用进程中运行，快捷键可以操作前台程序。脚本错误时不发送计划，已发送的系统按键无法回滚。
+**Custom app** lets you switch to a target window and back, then choose the process from the recent list. Up to 12 recent process names are held in memory. No installation paths required. Start from Everyday or copy a template. Add an optional window title filter for Camera Raw, a browser tab or a terminal session. Rules are case insensitive. Use `=code` for an exact process name, `chrome|firefox` for alternatives. An unprefixed term matches a substring. Both fields must match if specified. Rules with a title win, then list order. No match uses profile zero.
 
-## 构建与平台
+**Use default** disables a rule while preserving its controls. Enable restores it. With no pending edits these changes save immediately. A disabled winning rule goes directly to Everyday. Pin Everyday in Mode to use a single layout everywhere, or pick Automatic to resume matching. Editing a profile does not pin it. Reset profile resets only its actions. Rules → Remove removes it from the draft.
 
-Rust stable，前端直接内嵌，无需 Node 或服务器。
+## Transfer and agents
 
-- Windows x64 通过 Raw Input 按 VID、PID 和输入接口筛选来源。仅在校准期间处理字母。不会屏蔽系统原有 F13–F18，避免将其他程序热键设在同一范围。PowerShell 执行 `./scripts/package.ps1` 构建并自检，结果位于 `dist/DialDeck`。MSVC 静态链接加载器，GNU 构建需要同目录的微软签名 WebView2Loader.dll。
-- macOS 与 Linux X11 为实验性支持。使用全局 F13–F18，会响应其他键盘发出的相同按键。macOS 可能需要辅助功能、输入监控和窗口标题权限。Linux 依赖 GTK、WebKitGTK 4.1、AppIndicator、udev 和 X11 等，安装列表见 CI。设备访问需要对应 hidraw 权限。Wayland 未支持。构建用 `cargo build --release --locked`。
-- `cargo test --locked` 测试规则、脚本和报文。参数 `--smoke-test` 在当前目录的 target/selftest 下运行独立测试，仅读设备并试运行 JS，不发送快捷键。
-- Windows 配置位于 `%LOCALAPPDATA%\DialDeck\DialDeck\config`。profiles.json 保存配置，original.json 保存设备初始第一层与序列号，仅留在本机。不要公开这些文件。
+**Export** writes the entire draft to a UTF-8 JSON file. It contains your labels, match rules and script source. Check them before sharing. No device serial, hardware backup, script state, active pin, local port or permission grant is exported. Import validates the format, shows scripts and replaces the full draft only after confirmation. Save to apply. Review all scripts, including shortcuts, before enabling them. Reauthorize hardware and local events separately if needed.
 
-## References
+Agents can start with [the skill](.agents/skills/dialdeck/SKILL.md) and [portable.json](examples/portable.json). The CLI checks schema, key chords and JavaScript syntax without opening the GUI or accessing HID. Pass an optional new report filename on Windows. Exit code zero means valid.
 
-[WonKey](https://github.com/wimpysworld/WonKey/wiki/protocol) · [CH57x variants](https://github.com/kriomant/ch57x-keyboard-tool/issues/153) · [Codex](https://developers.openai.com/codex/app/commands/) · [Camera Raw](https://helpx.adobe.com/camera-raw/desktop/get-started/overview-and-setup/default-keyboard-shortcuts.html) · [Photoshop](https://helpx.adobe.com/photoshop/using/default-keyboard-shortcuts.html)
+```sh
+cargo run --locked -- --validate examples/portable.json
+```
+
+```powershell
+$p = Start-Process -FilePath .\dialdeck.exe -ArgumentList '--validate draft.json result.json' -Wait -PassThru
+$p.ExitCode
+Get-Content result.json
+```
+
+## Hardware and privacy
+
+Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, firmware kind 11. Other devices can share these IDs. Calibration requires six distinct letters mapping uniquely to layer 1. Confirm the mapping before writing. **Hardware writes and restore are experimental.** DialDeck saves an original snapshot with device serial, writes six slots individually and checks each response. Keep USB connected. A mismatch stops the process, possibly after partial changes. Use Device setup → Restore on the original device. A conflicting third-party mapping may prevent recovery. Keep the original backup. Never share it as a profile.
+
+No lighting writes occur on launch, detection, preview, application switch, exit or Everyday actions. Only a matching non-default profile with explicit permission and a script calling `deck.led` can change lighting. Effects may persist over connection or battery indicators. Disabling permission prevents further writes and does not restore the former effect.
+
+Windows uses Raw Input to filter for this pad. F13–F18 can also reach other apps. macOS and Linux X11 use global shortcuts from any keyboard. macOS may require Accessibility, Input Monitoring and window metadata permissions. Linux requires access to the device's hidraw node and a file portal for dialogs. Native Wayland is unsupported. The desktop shortcuts do not read agent conversations or approve requests.
+
+## 中文指南
+
+**安装与启动**　从托盘退出旧版。Windows 用户可运行当前用户安装包，从开始菜单打开 DialDeck。便携版请整体解压，保留同目录的 DLL。需要 WebView2 Runtime。程序未签名。可在系统的“已安装的应用”中卸载，个人配置和备份会保留。界面默认跟随系统，左下角可切换语言或重新打开新手向导。
+
+**设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
+
+**硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
+
+**检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。保存后切到目标应用才能触发。关闭窗口后可驻留托盘。若无反应，请检查当前层、F13–F18 输出、是否暂停和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
+
+**预设与自动切换**　新用户仅启用日常。点击“添加应用”从 19 个预设选择，或点加号自定义。切到目标应用再切回来，从最近进程选择，复制喜欢的初始动作。无需固定安装路径。进程与标题均填写时需同时命中。默认按子串匹配，等号前缀表示完全匹配，竖线分隔备选词。优先匹配含标题的规则，再按列表顺序。Camera Raw 如未匹配，可调整标题或固定配置。命令行 Agent 应匹配宿主终端和可区分的标题。
+
+**回到默认**　点“使用日常”会保留原动作并暂停该应用映射，点“启用此配置”恢复。没有其他草稿时立即保存。要全局使用默认动作，选择“固定 · 日常”。切回“自动切换”恢复按应用匹配。编辑哪个配置与当前运行模式互相独立。
+
+**导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，载入后替换全部草稿，保存后生效。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
+
+## Development
+
+Rust stable. The CodeMirror bundle and its notices are checked in. Rebuild after editor changes with `cd ui && npm ci && npm run build`. No Node runtime is needed on users' computers. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`. Linux native packages are listed in the [build workflow](.github/workflows/build.yml).
+
+Windows x64 PowerShell 7 users can run `./scripts/package.ps1` to build, verify the loader signature and smoke-test the portable directory. To build Setup use `./scripts/installer.ps1 -MakeNSIS path/to/makensis.exe` with Unicode NSIS 3. Other desktop platforms use `cargo build --release --locked`. The `--demo` option uses temporary settings and suppresses hardware writes and action output. `--smoke-test` runs an isolated hidden UI check with a read-only device probe.
+
+Windows settings live in `%LOCALAPPDATA%\DialDeck\DialDeck\config`. Profiles are in profiles.json, previous.json is the prior editor save, original.json is the device backup. These files stay local.
+
+[Protocol notes](https://github.com/wimpysworld/WonKey/wiki/protocol) · [Firmware variants](https://github.com/kriomant/ch57x-keyboard-tool/issues/153) · [Codex shortcuts](https://developers.openai.com/codex/app/commands/) · [Antigravity](https://antigravity.google/docs/cheatsheet/) · [Camera Raw](https://helpx.adobe.com/camera-raw/desktop/get-started/overview-and-setup/default-keyboard-shortcuts.html) · [Photoshop](https://helpx.adobe.com/photoshop/using/default-keyboard-shortcuts.html)

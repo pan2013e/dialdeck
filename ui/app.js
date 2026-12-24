@@ -1,84 +1,86 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
-const send = (op, params = {}) =>
-  window.ipc.postMessage(JSON.stringify({ op, ...params }));
-const names = [
-  "按键 1",
-  "按键 2",
-  "按键 3",
-  "旋钮左转",
-  "按下旋钮",
-  "旋钮右转",
-];
-const icons = ["1", "2", "3", "↶", "●", "↷"];
-const presets = [
-  ["不执行", ""],
-  ["截图", "Win+Shift+S"],
-  ["剪贴板历史", "Win+V"],
-  ["播放 / 暂停", "PlayPause"],
-  ["提高音量", "VolumeUp"],
-  ["降低音量", "VolumeDown"],
-  ["静音", "Mute"],
-  ["上一首", "PrevTrack"],
-  ["下一首", "NextTrack"],
-  ["待处理会话", "Mod+Alt+A"],
-  ["代码审查", "Ctrl+Shift+G"],
-  ["新建会话", "Mod+N"],
-  ["命令菜单", "Mod+Shift+P"],
-  ["打开终端", "Mod+Backquote"],
-  ["上一会话", "Ctrl+Shift+Tab"],
-  ["下一会话", "Ctrl+Tab"],
-  ["选择推理强度", "Ctrl+Shift+M"],
-  ["撤销", "Mod+Z"],
-  ["重做", "Mod+Shift+Z"],
-  ["适合窗口", "Mod+0"],
-  ["循环对比视图", "Q"],
-  ["增大画笔", "BracketRight"],
-  ["减小画笔", "BracketLeft"],
-];
-let config,
+const $ = (id) => document.getElementById(id),
+  txt = (id, x) => ($(id).textContent = x);
+const send = (op, fields = {}) =>
+  window.ipc.postMessage(JSON.stringify({ op, ...fields }));
+let zh = false,
   platform,
+  config,
+  base,
+  library = [],
+  recent = [],
   pi = 0,
   ki = 0,
+  app = "",
+  active = 0,
   device = {},
   dirty = false,
-  active,
-  app = "",
   recording = false,
   dialogMode = "",
+  timer,
   smoke = false,
-  timer;
+  started = false;
+const t = (en, cn) => (zh ? cn : en),
+  name = (s) => (zh ? s : Object.hasOwn(labels, s) ? labels[s] : s);
+function message(s) {
+  if (zh) return errorsZh[s] || s;
+  if (!s) return "";
+  return Object.entries(labels)
+    .filter(([k]) => k.length > 3)
+    .reduce((m, [k, v]) => m.replaceAll(k, v), s)
+    .replace(
+      /槽位 (\d+) 已由其他配置修改，停止操作/,
+      "Slot $1 was modified elsewhere. Stopped.",
+    )
+    .replace(
+      /槽位 (\d+) 回读不符，已停止。请保留备份并检查设备。/,
+      "Readback mismatch in slot $1. Stopped. Keep your backup.",
+    );
+}
+let controls = [],
+  choices = [];
 const profile = () => config.profiles[pi],
-  binding = () => profile().bindings[ki];
-const txt = (id, s) => ($(id).textContent = s);
+  binding = () => profile().bindings[ki],
+  cancel = () => button(t("Cancel", "取消"), closeDialog);
+const editor = mountEditor(
+  $("code"),
+  (s) => {
+    binding().script = s || " ";
+    changed();
+  },
+  () => zh,
+);
+function button(label, fn, cls = "") {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = fn;
+  b.className = cls;
+  return b;
+}
 function notice(s) {
   const el = $("notice");
   ($("dialog").open ? $("dialog") : document.body).append(el);
-  el.textContent = s;
+  el.textContent = message(s);
   el.hidden = false;
   clearTimeout(timer);
-  timer = setTimeout(() => (el.hidden = true), 3600);
-}
-function button(text, fn, cls = "") {
-  const el = document.createElement("button");
-  el.textContent = text;
-  el.onclick = fn;
-  el.className = cls;
-  return el;
+  timer = setTimeout(() => (el.hidden = true), 4000);
 }
 function openDialog(title, html, buttons = [], mode = "") {
   stopRecording();
   dialogMode = mode;
   txt("title", title);
+  $("dialog").className = mode;
   $("content").innerHTML = html;
   const r = document.createElement("div");
   r.className = "row";
   r.append(...buttons);
   $("content").append(r);
   if (!$("dialog").open) $("dialog").showModal();
+  $("dialog").scrollTop = 0;
 }
 function closeDialog() {
   if (dialogMode === "learn") send("cancel");
+  if (dialogMode === "welcome") send("welcomed");
   dialogMode = "";
   $("dialog").close();
   $("notice").hidden = true;
@@ -91,9 +93,103 @@ $("dialog").oncancel = (e) => {
 function changed() {
   dirty = true;
   $("save").disabled = false;
-  txt("save", "保存更改");
+  txt("save", t("Save", "保存更改"));
+  decorate("save", "save");
   txt("preview", "");
   renderList();
+}
+function live() {
+  txt("pause", config.paused ? t("Resume", "恢复") : t("Pause", "暂停"));
+  txt(
+    "live",
+    config.paused
+      ? t("Output paused", "已暂停输出")
+      : config.pinned !== null
+        ? t("Fixed · ", "固定 · ") + name(config.profiles[config.pinned].name)
+        : app
+          ? app +
+            " → " +
+            name((config.profiles[active] || config.profiles[0]).name)
+          : t("Switch to another app", "切换到其他应用试试"),
+  );
+  decorate("pause", config.paused ? "play" : "pause");
+  $("live").classList.toggle("paused", config.paused);
+  $("live").title = $("live").textContent;
+}
+function language() {
+  document.documentElement.lang = zh ? "zh-CN" : "en";
+  controls = zh
+    ? ["按键 1", "按键 2", "按键 3", "旋钮左转", "按下旋钮", "旋钮右转"]
+    : ["Key 1", "Key 2", "Key 3", "Turn left", "Press dial", "Turn right"];
+  $("lang").replaceChildren(
+    new Option(t("System", "跟随系统"), "system"),
+    new Option("English", "en"),
+    new Option("简体中文", "zh"),
+  );
+  $("lang").value = config.language || "system";
+  for (const [id, en, cn] of [
+    ["profilesTitle", "PROFILES", "应用配置"],
+    ["modeTitle", "MODE", "运行模式"],
+    ["import", "Import", "导入"],
+    ["export", "Export", "导出"],
+    ["browse", "Add app", "添加应用"],
+    ["help", "Guide", "指南"],
+    ["quit", "Quit", "退出"],
+    ["rules", "Rules", "匹配规则"],
+    ["layout", "Controls", "控制布局"],
+    ["shortcut", "Shortcut", "快捷键"],
+    ["labelTitle", "Action name", "动作名称"],
+    ["keyTitle", "Shortcut", "快捷键"],
+    ["commonTitle", "Quick picks", "常用动作"],
+    ["api", "API & examples ↗", "API 与示例 ↗"],
+    ["test", "Test", "试运行"],
+    ["testhint", "Preview only", "仅预览，不发送按键"],
+    [
+      "tip",
+      "Record a chord or type it, e.g. Mod+Shift+P. Mod means ⌘ on Mac and Ctrl elsewhere.",
+      "录制组合键或输入 Mod+Shift+P。Mod 在 Mac 上代表 ⌘，其他系统上代表 Ctrl。",
+    ],
+    [
+      "activity",
+      "Select a control to edit it.",
+      "选择按键或旋钮动作进行编辑。",
+    ],
+    ["reset", "Reset profile", "重置本配置"],
+  ])
+    txt(id, t(en, cn));
+  $("close").ariaLabel = t("Close", "关闭");
+  $("mode").ariaLabel = t("Mode", "切换模式");
+  $("add").title = t("Custom profile", "自定义配置");
+  document.querySelector(".knob").ariaLabel = controls[4];
+  choices = [
+    ...new Map(
+      [base[0], ...library].flatMap((p) => p.bindings.map((b) => [b.key, b])),
+    ).values(),
+  ];
+  $("presets").replaceChildren(
+    new Option(t("Choose an action…", "选择动作…"), ""),
+    ...choices.map(
+      (b, i) => new Option(name(b.label) + " · " + displayKey(b.key), i),
+    ),
+  );
+  for (const [id, icon] of Object.entries({
+    import: "import",
+    export: "export",
+    quit: "quit",
+    help: "help",
+    rules: "rules",
+    reset: "reset",
+    shortcut: "key",
+    script: "code",
+    test: "play",
+    browse: "plus",
+  }))
+    decorate(id, icon);
+  $("add").replaceChildren(glyph("plus"));
+  $("close").replaceChildren(glyph("close"));
+  document.querySelector(".hardware em").replaceChildren(glyph("chevron"));
+  render();
+  status();
 }
 function displayKey(k) {
   return k
@@ -107,17 +203,22 @@ function renderList() {
   $("list").replaceChildren();
   profile().bindings.forEach((b, i) => {
     const el = button("", () => select(i), ki === i ? "sel" : "");
-    el.title = names[i];
-    const n = document.createElement("i"),
-      t = document.createElement("span"),
-      v = document.createElement("kbd");
-    n.textContent = icons[i];
-    t.textContent = b.label || names[i];
-    v.textContent = b.script ? "JS" : displayKey(b.key);
-    v.title = v.textContent;
-    el.append(n, t, v);
+    el.title = controls[i];
+    const num = document.createElement("i"),
+      text = document.createElement("span"),
+      val = document.createElement("kbd");
+    if (i < 3) num.textContent = i + 1;
+    else num.append(glyph(["left", "press", "right"][i - 3]));
+    text.textContent = name(b.label) || controls[i];
+    val.textContent = b.script ? "JS" : displayKey(b.key);
+    val.title = val.textContent;
+    el.title = controls[i] + " · " + text.textContent + " · " + val.textContent;
+    el.setAttribute("aria-pressed", ki === i);
+    el.append(num, text, val);
     $("list").append(el);
   });
+  document.querySelector(".knob").dataset.turn =
+    ki === 3 ? "left" : ki === 5 ? "right" : "press";
   document
     .querySelectorAll(".board button")
     .forEach((b) =>
@@ -132,75 +233,181 @@ function select(i) {
   ki = i;
   renderList();
   const b = binding();
-  txt("control", names[i]);
+  txt("control", controls[i]);
   txt("fkey", "F" + (13 + i));
-  $("label").value = b.label;
+  $("label").value = name(b.label);
   $("key").value = b.key;
-  $("code").value = b.script;
-  $("presets").selectedIndex = 0;
+  $("presets").value = "";
   txt("preview", "");
-  tab(!!b.script);
-}
-function tab(script) {
-  $("shortcut").classList.toggle("sel", !script);
-  $("script").classList.toggle("sel", script);
-  $("normal").hidden = script;
-  $("scripting").hidden = !script;
+  $("normal").hidden = !!b.script;
+  $("scripting").hidden = !b.script;
+  $("shortcut").classList.toggle("sel", !b.script);
+  $("script").classList.toggle("sel", !!b.script);
+  if (!b.script) document.body.classList.remove("wide");
+  txt(
+    "expand",
+    document.body.classList.contains("wide")
+      ? t("Collapse", "收起")
+      : t("Expand", "展开编辑器"),
+  );
+  editor.set(b.script);
+  decorate("expand", "expand");
 }
 function render() {
   $("nav").replaceChildren();
-  $("mode").replaceChildren(new Option("自动切换", "auto"));
+  $("mode").replaceChildren(new Option(t("Automatic", "自动切换"), "auto"));
   config.profiles.forEach((p, i) => {
+    const icon = profileIcon(p, i === 0);
     const b = button(
-      p.name,
+      name(p.name),
       () => {
         pi = i;
         render();
       },
-      i === pi ? "sel" : "",
+      pi === i ? "sel" : "",
     );
-    const ic = document.createElement("span");
-    ic.textContent = ["⌂", ">_", "Cr", "Ps"][i] || p.name.slice(0, 2);
-    b.prepend(ic);
-    b.title = p.name;
+    const title = document.createElement("strong");
+    title.textContent = name(p.name);
+    b.replaceChildren(icon, title);
+    b.setAttribute("aria-current", i === pi ? "true" : "false");
+    b.title = name(p.name);
+    b.classList.toggle("off", !!p.disabled);
     $("nav").append(b);
-    $("mode").add(new Option("固定 · " + p.name, String(i)));
+    if (!p.disabled)
+      $("mode").add(new Option(t("Fixed · ", "固定 · ") + name(p.name), i));
   });
+  $("nav").children[pi]?.scrollIntoView({ block: "nearest" });
   $("mode").value = config.pinned ?? "auto";
-  txt("pause", config.paused ? "恢复运行" : "暂停");
-  txt("heading", profile().name);
+  txt("heading", name(profile().name));
   txt(
     "subtitle",
-    pi
-      ? [profile().app, profile().title].filter(Boolean).join("  /  ")
-      : "没有匹配应用时使用此配置",
+    !pi
+      ? t("Used whenever no app rule matches", "没有匹配应用时使用此配置")
+      : profile().disabled
+        ? t("Using Everyday · edits retained", "使用日常映射，原配置已保留")
+        : [profile().app, profile().title].filter(Boolean).join(" / "),
   );
-  $("rules").hidden = pi === 0;
-  $("save").disabled = !dirty;
-  txt("save", dirty ? "保存更改" : "已保存");
-  select(ki);
-  live();
-}
-function live() {
+  $("heading").title = $("heading").textContent;
+  $("subtitle").title = $("subtitle").textContent;
+  $("rules").hidden = $("toggle").hidden = !pi;
   txt(
-    "live",
-    config.paused
-      ? "已暂停发送按键"
-      : config.pinned !== null
-        ? "固定 · " + config.profiles[config.pinned].name
-        : app && config.profiles[active]
-          ? app + " → " + config.profiles[active].name
-          : "等待切换到其他应用",
+    "toggle",
+    profile().disabled
+      ? t("Enable", "启用此配置")
+      : t("Use default", "使用日常"),
   );
+  $("save").disabled = !dirty;
+  txt("save", dirty ? t("Save", "保存更改") : t("Saved", "已保存"));
+  decorate("save", dirty ? "save" : "check");
+  live();
+  select(ki);
 }
+$("toggle").onclick = () => {
+  const beforeToggleDirty = dirty;
+  profile().disabled = !profile().disabled;
+  config.pinned = null;
+  changed();
+  render();
+  if (!beforeToggleDirty) send("save", { config });
+};
+$("mode").onchange = () => {
+  if (dirty) {
+    notice(t("Save your edits first", "请先保存当前更改"));
+    $("mode").value = config.pinned ?? "auto";
+    return;
+  }
+  config.pinned = $("mode").value === "auto" ? null : +$("mode").value;
+  changed();
+  send("save", { config });
+};
+$("lang").onchange = () => send("language", { language: $("lang").value });
+$("pause").onclick = () => send("pause");
+$("quit").onclick = () =>
+  dirty
+    ? openDialog(t("Discard unsaved edits?", "放弃未保存的更改？"), "", [
+        cancel(),
+        button(t("Discard & quit", "放弃并退出"), () => send("quit"), "danger"),
+      ])
+    : send("quit");
+$("save").onclick = () => send("save", { config });
+$("presets").onchange = () => {
+  if ($("presets").value === "") return;
+  Object.assign(binding(), choices[+$("presets").value]);
+  select(ki);
+  changed();
+};
+$("script").onclick = () => {
+  if (!binding().script) {
+    binding().script = "deck.key(" + JSON.stringify(binding().key) + ")";
+    select(ki);
+    changed();
+  }
+  editor.view.focus();
+};
+$("shortcut").onclick = () => {
+  if (binding().script)
+    openDialog(t("Replace this script?", "将脚本替换为快捷键？"), "", [
+      cancel(),
+      button(
+        t("Use shortcut", "使用快捷键"),
+        () => {
+          closeDialog();
+          binding().script = "";
+          binding().key ||= "Mod+K";
+          select(ki);
+          changed();
+        },
+        "solid",
+      ),
+    ]);
+};
+$("expand").onclick = () => {
+  const wide = document.body.classList.toggle("wide");
+  txt("expand", wide ? t("Collapse", "收起") : t("Expand", "展开编辑器"));
+  editor.view.focus();
+};
+$("test").onclick = () =>
+  send("test", {
+    binding: binding(),
+    index: ki,
+    profile: profile().name,
+    app:
+      profile().app.split("|")[0].trim().replace(/^=/, "") || app || "desktop",
+  });
+$("reset").onclick = () =>
+  openDialog(
+    t("Reset these six actions?", "重置当前六个动作？"),
+    "<p>" +
+      t(
+        "Resets to the matching preset or Everyday. Rules are kept.",
+        "使用同名预设，找不到预设时使用日常动作。匹配规则不变。",
+      ) +
+      "</p>",
+    [
+      cancel(),
+      button(
+        t("Reset", "重置"),
+        () => {
+          profile().bindings = structuredClone(
+            (library.find((p) => p.name === profile().name) || base[0])
+              .bindings,
+          );
+          closeDialog();
+          changed();
+          select(ki);
+        },
+        "danger",
+      ),
+    ],
+  );
 function stopRecording() {
   recording = false;
-  txt("record", "录制");
+  txt("record", t("Record", "录制"));
 }
 $("record").onclick = () => {
   if (recording) return stopRecording();
   recording = true;
-  txt("record", "按下组合键…");
+  txt("record", t("Press keys…", "按下组合键…"));
 };
 window.addEventListener("blur", stopRecording);
 window.addEventListener("keydown", (e) => {
@@ -220,7 +427,7 @@ window.addEventListener("keydown", (e) => {
       code,
     )
   ) {
-    notice("暂不支持此键");
+    notice(t("Unsupported key", "暂不支持此键"));
     return;
   }
   $("key").value = [
@@ -247,245 +454,522 @@ $("key").oninput = () => {
   binding().key = $("key").value;
   changed();
 };
-$("code").oninput = () => {
-  binding().script = $("code").value || " ";
+
+function choose(i) {
+  pi = i;
+  ki = 0;
+  closeDialog();
+  render();
+}
+function add(p) {
+  if (config.profiles.length >= 32)
+    return notice(t("Maximum 32 profiles", "配置不能超过 32 个"));
+  pi = config.profiles.push(structuredClone(p)) - 1;
+  config.pinned = null;
+  choose(pi);
   changed();
-};
-$("shortcut").onclick = () => {
-  const choose = () => {
-    binding().script = "";
-    if (!binding().key) binding().key = "Mod+K";
-    $("key").value = binding().key;
-    changed();
-    tab(false);
-  };
-  if (binding().script)
-    openDialog(
-      "改用快捷键？",
-      "<p>这会替换当前脚本，保存前仍可以在此处切回脚本模式。</p>",
-      [
-        button("取消", closeDialog),
-        button(
-          "改用快捷键",
-          () => {
-            closeDialog();
-            choose();
-          },
-          "solid",
-        ),
-      ],
-    );
-};
-$("script").onclick = () => {
-  stopRecording();
-  if (!binding().script) {
-    binding().script =
-      $("code").value || "deck.key(" + JSON.stringify(binding().key) + ")";
-    $("code").value = binding().script;
-    changed();
-  }
-  tab(true);
-};
-$("presets").add(new Option("选择动作…", ""));
-presets.forEach(([l, k], i) => $("presets").add(new Option(l, String(i))));
-$("presets").onchange = () => {
-  if (!$("presets").value) return;
-  const [label, key] = presets[+$("presets").value];
-  Object.assign(binding(), { label, key, script: key ? "" : "// 留空" });
-  select(ki);
-  changed();
-};
-$("test").onclick = () =>
-  send("test", {
-    binding: binding(),
-    index: ki,
-    profile: profile().name,
-    app: profile().app.split("|")[0] || app || "desktop",
-  });
-$("save").onclick = () => send("save", { config });
-$("mode").onchange = () => {
-  if (dirty) {
-    notice("请先保存当前更改");
-    $("mode").value = config.pinned ?? "auto";
-    return;
-  }
-  config.pinned = $("mode").value === "auto" ? null : +$("mode").value;
-  changed();
-  $("save").click();
-};
-$("pause").onclick = () => send("pause");
-$("quit").onclick = () =>
-  dirty
-    ? openDialog("放弃未保存的修改？", "", [
-        button("继续编辑", closeDialog),
-        button("放弃并退出", () => send("quit"), "danger"),
-      ])
-    : send("quit");
-$("reset").onclick = () =>
+}
+function browse() {
   openDialog(
-    "还原全部预设",
-    "<p>这会替换应用配置和自定义脚本。点击保存更改后生效，不修改键盘。</p>",
+    t("Add an app", "添加应用"),
+    "<p>" +
+      t(
+        "Choose a starting point. Only matching apps use these actions.",
+        "挑选一个预设作为起点。只有匹配的应用才会使用这些动作。",
+      ) +
+      '</p><input id="filter"><div id="gallery"></div>',
     [
-      button("取消", closeDialog),
-      button(
-        "还原预设",
-        () => {
-          closeDialog();
-          send("reset");
-        },
-        "danger",
-      ),
+      button(t("＋ Custom app", "＋ 自定义应用"), () => rules(true), "solid"),
+      button(t("Done", "完成"), closeDialog),
     ],
+    "gallery",
   );
-function rules(add) {
-  const p = add
-    ? { ...structuredClone(config.profiles[0]), name: "", app: "", title: "" }
+  const searchBox = document.createElement("div");
+  searchBox.className = "search-wrap";
+  $("filter").before(searchBox);
+  searchBox.append(glyph("search"), $("filter"));
+  $("filter").placeholder = t("Search 19 presets…", "搜索 19 个预设…");
+  const draw = () => {
+    const box = $("gallery");
+    box.replaceChildren();
+    const categories = {
+      AI: "AI",
+      Creative: t("Creative", "创意"),
+      Office: t("Office", "办公"),
+      Code: t("Code", "开发"),
+      Web: t("Browsers", "浏览器"),
+      Terminal: t("Terminals", "终端"),
+    };
+    for (const [g, label] of Object.entries(categories)) {
+      const matches = library.filter(
+        (p) =>
+          p.group === g &&
+          [p.name, p.app, label]
+            .join(" ")
+            .toLowerCase()
+            .includes($("filter").value.trim().toLowerCase()),
+      );
+      if (!matches.length) continue;
+      const h = document.createElement("h3");
+      h.textContent = label;
+      box.append(h);
+      for (const p of matches) {
+        const i = config.profiles.findIndex((x) => x.name === p.name);
+        const el = button(p.name, () => (i < 0 ? add(p) : choose(i)));
+        const b = document.createElement("b");
+        b.append(glyph(i < 0 ? "plus" : "check"));
+        el.prepend(profileIcon(p));
+        el.classList.toggle("added", i >= 0);
+        el.append(b);
+        el.title = p.bindings.map((x) => name(x.label)).join(" · ");
+        box.append(el);
+      }
+    }
+    if (!box.children.length)
+      box.textContent = t(
+        "No matches. Try a custom app.",
+        "未找到匹配的预设，请添加自定义应用。",
+      );
+  };
+  $("filter").oninput = draw;
+  draw();
+  $("filter").focus();
+}
+function recentOptions() {
+  if (!$("recent")) return;
+  const selected = $("recent").value;
+  $("recent").replaceChildren(
+    new Option(
+      t("Switch to your app, then return here", "切到目标应用再回来选择"),
+      "",
+    ),
+    ...recent.map((s) => new Option(s, s)),
+  );
+  if (recent.includes(selected)) $("recent").value = selected;
+}
+function rules(newApp) {
+  const p = newApp
+    ? {
+        ...structuredClone(config.profiles[0]),
+        name: "",
+        app: "",
+        title: "",
+        lighting: false,
+        port: null,
+        disabled: false,
+      }
     : profile();
-  const buttons = [];
-  if (!add && pi >= 4)
-    buttons.push(
+  const actions = [];
+  if (!newApp)
+    actions.push(
       button(
-        "删除配置",
+        t("Remove", "移除"),
         () => {
           config.profiles.splice(pi, 1);
           config.pinned = null;
-          pi = 0;
-          closeDialog();
+          choose(0);
           changed();
-          render();
         },
         "danger",
       ),
     );
-  buttons.push(
+  actions.push(
     button(
-      "应用规则",
+      t("Apply to draft", "应用到草稿"),
       () => {
-        const name = $("pname").value.trim(),
-          app = $("papp").value.trim(),
-          title = $("ptitle").value.trim();
-        if (add && config.profiles.length >= 32)
-          return notice("最多添加 32 个配置");
-        if (!name || (!app && !title))
-          return notice("请填写名称和至少一条规则");
-        Object.assign(p, { name, app, title });
-        if (add) pi = config.profiles.push(p) - 1;
-        closeDialog();
-        changed();
-        render();
+        const app = $("papp").value.trim(),
+          title = $("ptitle").value.trim(),
+          n = $("pname").value.trim(),
+          port = $("port").value ? Number($("port").value) : null;
+        if (!n || !app || app === "=")
+          return notice(
+            t("Enter a profile name and a process.", "请填写配置名和进程名。"),
+          );
+        if (
+          config.profiles.some(
+            (x, i) =>
+              (newApp || i !== pi) &&
+              (x.name.toLowerCase() === n.toLowerCase() ||
+                (x.app === app && x.title === title)),
+          )
+        )
+          return notice(
+            t("This name or rule already exists.", "该名称或规则已存在。"),
+          );
+        if (
+          port !== null &&
+          (!Number.isInteger(port) || port < 1024 || port > 65535)
+        )
+          return notice(t("Port range 1024–65535", "端口范围 1024–65535"));
+        Object.assign(p, {
+          name: n,
+          app,
+          title,
+          port,
+          lighting: $("lighting").checked,
+        });
+        if (newApp) {
+          p.bindings = structuredClone(
+            [config.profiles[0], ...library][+$("start").value].bindings,
+          );
+          add(p);
+        } else {
+          closeDialog();
+          changed();
+          render();
+        }
       },
       "solid",
     ),
   );
   openDialog(
-    add ? "新建应用配置" : "匹配规则",
-    '<label>配置名称<input id="pname" maxlength="30"></label><label>应用进程名包含<input id="papp" placeholder="photoshop | bridge"></label><label>窗口标题包含<input id="ptitle" placeholder="camera raw"></label><p>同一行用 | 分隔备选词。两行都填写时需同时匹配。带标题的规则优先，其余按列表顺序匹配。</p><p id="lastapp"></p>',
-    buttons,
+    newApp ? t("Custom app", "自定义应用") : t("App rules", "匹配规则"),
+    "<label>" +
+      t("Recent apps", "最近使用的应用") +
+      '<select id="recent"></select></label><label>' +
+      t("Name", "名称") +
+      '<input id="pname" maxlength="30"></label><label>' +
+      t("Process name", "进程名") +
+      '<input id="papp" placeholder="=notepad"></label><label>' +
+      t("Window title contains · optional", "窗口标题包含 · 可选") +
+      '<input id="ptitle" placeholder="Camera Raw"></label><p>' +
+      t(
+        "Use = for exact names, | for alternatives. Title rules take priority.",
+        "等号表示完全匹配，用 | 分隔备选词。标题规则优先。",
+      ) +
+      "</p>" +
+      (newApp
+        ? "<label>" +
+          t("Start with", "复制动作自") +
+          '<select id="start"></select></label>'
+        : "") +
+      "<details><summary>" +
+      t("Script permissions · optional", "脚本权限 · 可选") +
+      "</summary><label>" +
+      t("Local HTTP port · blank disables", "本机 HTTP 端口 · 留空禁用") +
+      '<input id="port" type="number" min="1024" max="65535" placeholder="127.0.0.1"></label><label><input id="lighting" type="checkbox"> ' +
+      t("Allow explicit deck.led() calls", "允许脚本显式调用 deck.led()") +
+      "</label><p>" +
+      t(
+        "Experimental. An effect may persist and obscure battery or connection indicators. Leaving the app sends no reset.",
+        "实验功能。灯效可能持久保存并遮盖电量、连接提示。离开应用不会自动重置。",
+      ) +
+      "</p></details>",
+    actions,
+    "rules",
   );
+  recentOptions();
+  const pair = document.createElement("div");
+  pair.className = "pair";
+  const a = $("pname").parentNode,
+    b = $("papp").parentNode;
+  a.before(pair);
+  pair.append(a, b);
   $("pname").value = p.name;
   $("papp").value = p.app;
   $("ptitle").value = p.title;
-  txt("lastapp", app ? "上一个前台进程 · " + app : "");
+  $("lighting").checked = p.lighting;
+  $("port").value = p.port ?? "";
+  $("recent").onchange = () => {
+    const s = $("recent").value;
+    if (s) {
+      $("papp").value = "=" + s;
+      if (newApp) $("pname").value = s;
+    }
+  };
+  if (newApp)
+    [config.profiles[0], ...library].forEach((x, i) =>
+      $("start").add(new Option(name(x.name), i)),
+    );
 }
 $("add").onclick = () => rules(true);
 $("rules").onclick = () => rules(false);
-const example =
-  "state.review = !state.review\nif (state.review) {\n  deck.key('Ctrl+Shift+G')\n} else {\n  deck.key('Mod+Alt+A')\n}\ndeck.show(state.review ? '审查' : '待处理')";
-$("api").onclick = () => {
-  openDialog(
-    "JavaScript API",
-    '<p><code>ctx.app</code> 前台进程 · <code>ctx.profile</code> 配置名<br><code>ctx.input</code> key1 / key2 / key3 / left / press / right<br><code>ctx.delta</code> 左转 −1，右转 1，其他 0<br><code>ctx.platform</code> windows / macos / linux</p><p><code>deck.key("Mod+K")</code> 发送快捷键<br><code>deck.media("Mute")</code> 媒体按键<br><code>deck.show("已切换")</code> 在底栏显示状态<br><code>state</code> 同配置共享，保存或重启清空</p><pre id="example"></pre><p>例子交替打开代码审查与待处理会话。试运行使用空状态。仅使用可信脚本，快捷键会操作前台应用。</p>',
+$("browse").onclick = browse;
+function welcome(step = 0) {
+  const items = [
     [
+      t("Make the dial yours", "让旋钮适应你的工作方式"),
+      t(
+        "Three keys and a dial give you six actions. Start with Everyday, then add only the apps you use.",
+        "三个按键加一个旋钮，共六个动作。从日常配置开始，只添加你常用的应用。",
+      ),
+    ],
+    [
+      t("Connect your pad", "连接你的小键盘"),
+      t(
+        "Close the vendor utility. Connect via USB, switch to layer 1 and choose Device setup. Calibrate in order, or assign F13–F18 with the vendor tool. You can explore offline.",
+        "关闭官方工具，用 USB 连接键盘并切到第一层。在设备设置里按顺序校准，或用官方工具设为 F13–F18。也可以先离线体验。",
+      ),
+    ],
+    [
+      t("Set up your workspace", "按应用切换动作"),
+      t(
+        "Add an app or pick a recent window. Select a control, record a shortcut or write a script, then test and save. Use default keeps your edits while switching back to Everyday.",
+        "从预设或最近窗口添加应用。点选动作后录制快捷键或编写脚本，试运行后保存。选择“使用日常”即可保留原配置并暂停该应用映射。",
+      ),
+    ],
+  ];
+  const [title, desc] = items[step];
+  openDialog(
+    title,
+    '<div class="hero"><span>DialDeck  /  0' +
+      (step + 1) +
+      ' · 03</span><div class="mini"><i>1</i><i>2</i><i>3</i><i></i></div></div><p>' +
+      desc +
+      '</p><p class="muted">' +
+      t(
+        "No changes to hardware or lighting during this tour.",
+        "本向导不会更改键位和灯光。",
+      ) +
+      "</p>",
+    [
+      button(step ? t("Back", "上一步") : t("Skip tour", "跳过向导"), () =>
+        step ? welcome(step - 1) : closeDialog(),
+      ),
+      ...(step === 2
+        ? [
+            button(t("Add an app", "添加应用"), () => {
+              closeDialog();
+              browse();
+            }),
+          ]
+        : [
+            button(zh ? "English" : "简体中文", () => {
+              send("language", { language: zh ? "en" : "zh" });
+            }),
+          ]),
       button(
-        "替换为示例",
+        step === 2 ? t("Device setup", "设置设备") : t("Next →", "下一步 →"),
         () => {
-          binding().script = example;
-          closeDialog();
-          select(ki);
+          if (step < 2) welcome(step + 1);
+          else {
+            closeDialog();
+            devices();
+          }
+        },
+        "solid",
+      ),
+    ],
+    "welcome",
+  );
+  $("dialog").dataset.step = step;
+}
+$("help").onclick = () =>
+  openDialog(
+    t("DialDeck guide", "使用指南"),
+    "<p>" +
+      t(
+        "Select a control to edit. When this window is focused, F13–F18 only highlight the control. Switch to your target app to use saved actions. Closing the window keeps DialDeck in the tray.",
+        "点选动作进行编辑。当前窗口在前台时，F13–F18 仅高亮对应动作。切到目标应用后执行已保存的动作。关闭窗口后驻留托盘。",
+      ) +
+      "</p><p>" +
+      t(
+        "Export a JSON draft for your agent. Review imported scripts and save to activate. Hardware and permissions stay local.",
+        "导出 JSON 草稿给你的 Agent。导入后请检查脚本，再保存启用。硬件备份和权限留在本机。",
+      ) +
+      "</p>",
+    [
+      button(t("Tour", "新手向导"), () => welcome()),
+      button(t("Script API", "脚本 API"), () => apiHelp(false)),
+      button(t("Device", "设备"), devices),
+    ],
+    "guide",
+  );
+function apiHelp(insert) {
+  openDialog(
+    t("Script reference", "脚本参考"),
+    "<p>" +
+      t(
+        "Ctrl+Space or Alt+/ opens completion. Enter or Tab inserts a suggestion. Tab moves between arguments. Hover a method for help.",
+        "Ctrl+空格或 Alt+/ 呼出补全，回车或 Tab 插入，Tab 切换参数。悬停方法名查看帮助。",
+      ) +
+      "</p><p>" +
+      t(
+        "state is shared by the six actions until save or restart. Preview starts empty and does not send anything. Only use trusted scripts.",
+        "state 在六个动作间共享，保存或重启清空。试运行从空状态开始，不发送任何动作。只运行可信脚本。",
+      ) +
+      '</p><div id="docs"></div>',
+    [button(t("Done", "完成"), closeDialog)],
+    "guide",
+  );
+  for (const d of deckDocs) {
+    const node = editor.help(d, zh);
+    if (insert && d.group === "deck")
+      node.append(
+        button(
+          t("Insert", "插入"),
+          () => {
+            closeDialog();
+            editor.view.dispatch(
+              editor.view.state.replaceSelection(
+                node.querySelector("code").textContent,
+              ),
+            );
+            editor.view.focus();
+          },
+          "link",
+        ),
+      );
+    $("docs").append(node);
+  }
+}
+$("api").onclick = () => apiHelp(true);
+$("export").onclick = () => send("export", { config });
+$("import").onclick = () => send("import");
+function review(rows) {
+  const scripts = rows.flatMap((p) =>
+    p.bindings.flatMap((b, i) =>
+      b.script ? [p.name + " / " + controls[i] + "\n" + b.script] : [],
+    ),
+  );
+  openDialog(
+    t("Review import", "检查导入内容"),
+    '<p id="summary"></p><p id="profiles"></p><p>' +
+      t(
+        "Replace the current draft, including unsaved edits. Review scripts before saving. HTTP and lighting permissions are reset.",
+        "将替换当前草稿，包括未保存的修改。请检查脚本后再保存。HTTP 和灯光权限会清空。",
+      ) +
+      '</p><pre id="scripts"></pre>',
+    [
+      cancel(),
+      button(
+        t("Load as draft", "载入草稿"),
+        () => {
+          config.profiles = rows;
+          config.pinned = null;
+          choose(0);
           changed();
         },
         "solid",
       ),
     ],
+    "guide",
   );
-  txt("example", example);
-};
+  txt(
+    "summary",
+    t(
+      rows.length + " profiles · " + scripts.length + " scripts",
+      rows.length + " 份配置 · " + scripts.length + " 个脚本",
+    ),
+  );
+  txt("profiles", rows.map((p) => name(p.name)).join(" · "));
+  txt("scripts", scripts.join("\n\n"));
+  $("scripts").hidden = !scripts.length;
+}
+
 function status() {
-  const online = !!device.codes,
+  const connected = !!device.codes,
     ready =
-      online &&
-      [104, 105, 106, 107, 108, 109].every((c) => device.codes.includes(c));
-  $("dot").style.background = online ? "#c5f378" : "#e7ad5a";
+      connected &&
+      [104, 105, 106, 107, 108, 109].every((k) => device.codes.includes(k));
+  $("dot").style.background = connected ? "#c5f378" : "#edb057";
   txt(
     "connection",
     ready
-      ? "已连接 · 已映射"
-      : online
-        ? "已连接 · 待设置"
-        : "未连接 · 离线编辑",
+      ? t("Connected · Ready", "已连接 · 就绪")
+      : connected
+        ? t("Connected · Set up", "已连接 · 待设置")
+        : t("Offline", "未连接 · 离线编辑"),
   );
   txt(
     "hint",
     ready
-      ? "检测到 F13 – F18，在这里操作键盘可检查对应动作。"
-      : online
-        ? "先校准六个动作，再启用应用切换。"
-        : "离线也可以编辑配置。用 USB 连接小键盘后重新检测。",
+      ? t(
+          "Press a control to check its mapping here.",
+          "在本窗口操作小键盘可检查对应动作。",
+        )
+      : connected
+        ? t(
+            "Calibrate your six controls to start using the pad.",
+            "先校准六个动作，再使用应用切换。",
+          )
+        : t(
+            "Edit offline or connect your pad by USB.",
+            "离线也可以编辑。使用 USB 连接设备后重新检测。",
+          ),
   );
-  txt("setup", ready ? "管理设备 ↗" : "设置设备 ↗");
+  txt(
+    "setup",
+    ready ? t("Device ↗", "管理设备 ↗") : t("Device setup ↗", "设置设备 ↗"),
+  );
 }
 function devices() {
   const btns = [
-    button("重新检测", () => {
+    button(t("Refresh", "重新检测"), () => {
       closeDialog();
       send("read");
     }),
   ];
-  if (device.backup && device.codes)
-    btns.push(button("恢复原始键位", () => confirmWrite(true), "danger"));
+  if (device.codes && device.backup)
+    btns.push(
+      button(t("Restore", "恢复原始键位"), () => confirmWrite(true), "danger"),
+    );
   if (device.codes && !device.backup)
-    btns.push(button("开始校准", () => send("calibrate"), "solid"));
+    btns.push(
+      button(t("Calibrate", "开始校准"), () => send("calibrate"), "solid"),
+    );
   openDialog(
     "Mini 3 + 1",
-    '<p>USB · 514C:8850 · Kind 11 · 第一层</p><p id="diagnostic"></p><p>配置只需一次。校准会识别六个动作，再由你确认是否将它们设为 F13–F18。以后编辑应用配置不写入硬件。</p><p>也可以用官方工具按顺序设置 F13、F14、F15、F16（左转）、F17（按下）、F18（右转）。</p>',
+    "<p>USB · 514C:8850 · Kind 11 · " +
+      t("Layer 1", "第一层") +
+      '</p><p id="diagnostic"></p><p>' +
+      t(
+        "Use six distinct letter keys for calibration. Alternatively, use your vendor tool to assign F13, F14, F15, then F16 (left), F17 (press), F18 (right).",
+        "校准时需要六个不同的字母键。也可用官方工具按顺序设置 F13、F14、F15、F16（左转）、F17（按下）、F18（右转）。",
+      ) +
+      "</p><p>" +
+      t(
+        "Editing profiles never rewrites your keys.",
+        "编辑应用配置不会重新写入硬件键位。",
+      ) +
+      "</p>",
     btns,
   );
   txt(
     "diagnostic",
-    device.error ||
+    message(device.error) ||
       (!device.codes
-        ? "请用 USB 连接设备"
+        ? t("Connect the pad by USB.", "请用 USB 连接设备")
         : device.backup
-          ? "本机已有第一层备份。"
-          : "第一层已读取，共 " + device.codes.length + " 个槽位。"),
+          ? t("Original mapping backed up locally.", "已有原始备份。")
+          : t("Read 25 slots from the pad.", "已读取第一层 25 个槽位。")),
   );
 }
-$("setup").onclick = devices;
 $("device").onclick = devices;
+$("setup").onclick = devices;
 function learn(codes) {
   const done = codes.length === 6;
   openDialog(
     done
-      ? "核对六个动作"
-      : "第 " + (codes.length + 1) + " 步 · " + names[codes.length],
-    '<p>请保持此窗口在前台，只操作小键盘。每次按一下或转一格。若顺序有误，请重新开始。</p><pre id="mapping"></pre><p>此步骤仅读取按键，尚未修改设备。</p>',
+      ? t("Verify mappings", "核对动作")
+      : codes.length + 1 + " / 6 · " + controls[codes.length],
+    "<p>" +
+      t(
+        "Keep this window focused. Use only the pad, one press or one dial step at a time. No changes yet.",
+        "请保持窗口在前台，仅操作小键盘。每次按一下或转一格。此步骤不改设备。",
+      ) +
+      '</p><pre id="mapping"></pre>',
     [
-      button("重新开始", () => send("calibrate")),
+      button(t("Restart", "重新开始"), () => send("calibrate")),
       done
-        ? button("查看写入计划", () => confirmWrite(false), "solid")
-        : button("取消", closeDialog),
+        ? button(
+            t("Review write", "查看写入计划"),
+            () => confirmWrite(false),
+            "solid",
+          )
+        : cancel(),
     ],
     "learn",
   );
   txt(
     "mapping",
-    names
+    controls
       .map(
         (n, i) =>
           n +
-          "   " +
+          "    " +
           (codes[i]
-            ? String.fromCharCode(codes[i] + 61) + "  →  F" + (13 + i)
+            ? String.fromCharCode(codes[i] + 61) + " → F" + (13 + i)
             : "·"),
       )
       .join("\n"),
@@ -493,23 +977,28 @@ function learn(codes) {
 }
 function confirmWrite(restore) {
   openDialog(
-    restore ? "恢复第一层的六个键位？" : "将六个动作写入第一层？",
+    restore
+      ? t("Restore six original keys?", "恢复原始六个键位？")
+      : t("Back up and write F13–F18?", "备份并写入 F13–F18？"),
     "<p>" +
-      (restore
-        ? "从本机原始备份恢复。"
-        : "先在本机创建原始备份，再按校准顺序写入 F13–F18。") +
-      "写入过程约 7 秒，请保持 USB 连接并关闭厂商工具。</p><p>此固件的写入功能仍属实验性。软件会逐项回读，异常时立即停止，可能出现部分键位已改变的情况。其他层保持原样。</p>",
+      t(
+        "Experimental. Only six slots on layer 1 are changed. Close other utilities and keep USB connected for about 7 seconds. Stops at the first mismatch. Partial writes are possible.",
+        "实验功能。仅操作第一层六个槽位。请关闭官方工具，保持 USB 连接约 7 秒。回读不符会立即停止，可能部分写入。",
+      ) +
+      "</p>",
     [
-      button("取消", closeDialog),
+      cancel(),
       button(
-        restore ? "确认恢复" : "备份并写入",
+        restore ? t("Restore", "确认恢复") : t("Back up & write", "备份并写入"),
         () => {
           dialogMode = "";
           closeDialog();
           send(restore ? "restore" : "bind", { confirmed: true });
-          txt("hint", "正在操作设备，请勿拔出…");
-          $("setup").disabled = true;
-          $("device").disabled = true;
+          $("setup").disabled = $("device").disabled = true;
+          txt(
+            "hint",
+            t("Working… Keep USB connected.", "请勿断开 USB，正在操作设备…"),
+          );
         },
         "solid",
       ),
@@ -519,78 +1008,114 @@ function confirmWrite(restore) {
 }
 window.receive = (m) => {
   if (m.config) {
-    if (!config && m.platform !== "windows") {
-      presets[1] = [
-        m.config.profiles[0].bindings[0].label,
-        m.config.profiles[0].bindings[0].key,
-      ];
-      presets[2] = [
-        m.config.profiles[0].bindings[1].label,
-        m.config.profiles[0].bindings[1].key,
-      ];
-      for (const i of [1, 2]) $("presets").options[i + 1].text = presets[i][0];
-    }
     config = m.config;
+    zh = m.zh;
     platform = m.platform;
     smoke = m.smoke;
-    pi = Math.min(pi, config.profiles.length - 1);
+    base = m.catalog;
+    library = templates(platform, base);
+    recent = m.recent;
     dirty = false;
-    render();
+    pi = Math.min(pi, config.profiles.length - 1);
+    language();
+    if (!started && m.first && !smoke) welcome();
+    started = true;
   }
-  if (m.paused !== undefined) {
-    config.paused = m.paused;
-    txt("pause", m.paused ? "恢复运行" : "暂停");
-    live();
-  }
-  if (m.defaults) {
-    config = m.defaults;
-    pi = 0;
-    dirty = true;
-    render();
+  if (m.language) {
+    zh = m.zh;
+    config.language = m.language;
+    language();
+    if (dialogMode === "welcome") welcome(+$("dialog").dataset.step);
   }
   if (m.device) {
     device = m.device;
     status();
-    $("setup").disabled = false;
-    $("device").disabled = false;
+    $("setup").disabled = $("device").disabled = false;
     if (device.changed) {
       if (device.error) devices();
-      else notice("已完成，所有目标键均已回读验证");
+      else notice(t("All target slots verified", "所有目标槽位回读验证通过"));
     }
     if (smoke) {
-      pi = 1;
-      render();
-      select(3);
+      const original = zh;
+      zh = false;
+      language();
+      welcome();
+      closeDialog();
+      browse();
+      closeDialog();
+      zh = true;
+      language();
+      rules(true);
+      closeDialog();
+      zh = original;
+      language();
+      add(library[0]);
+      select(4);
       $("script").click();
-      $("code").value = example;
-      $("code").oninput();
+      editor.view.dispatch({
+        changes: {
+          from: 0,
+          to: editor.view.state.doc.length,
+          insert: "deck.agent('review'); deck.show('OK')",
+        },
+      });
       $("test").click();
     }
   }
   if (m.learn) learn(m.learn);
   if (m.hidden) closeDialog();
-  if (m.active !== undefined) {
-    active = m.active;
-    app = m.app;
+  if (m.paused !== undefined) {
+    config.paused = m.paused;
     live();
+  }
+  if (m.imported) review(m.imported);
+  if (m.active !== undefined && config) {
+    app = m.app;
+    active = m.active;
+    recent = m.recent;
+    live();
+    if (dialogMode === "rules") recentOptions();
   }
   if (m.hit !== undefined) {
     const el = $("list").children[m.hit];
     el.classList.add("flash");
-    setTimeout(() => el.classList.remove("flash"), 330);
-    txt("activity", "收到 " + names[m.hit] + " · F" + (13 + m.hit));
+    setTimeout(() => el.classList.remove("flash"), 300);
+    txt("activity", controls[m.hit] + " · F" + (13 + m.hit));
   }
-  if (m.activity) txt("activity", m.activity);
   if (m.notice) notice(m.notice);
+  if (m.activity)
+    txt(
+      "activity",
+      m.activity
+        .split(" · ")
+        .map((x) => name(x.trim()))
+        .join(" · "),
+    );
   if (m.error) {
     notice(m.error);
-    txt("preview", m.error);
-    $("setup").disabled = false;
-    $("device").disabled = false;
+    $("preview").classList.add("error");
+    txt("preview", message(m.error));
+    $("setup").disabled = $("device").disabled = false;
     status();
   }
   if (m.preview) {
-    txt("preview", m.preview.keys.join(" → ") + "  " + m.preview.note);
+    $("preview").classList.remove("error");
+    const p = m.preview;
+    txt(
+      "preview",
+      [
+        p.led != null ? "LED " + p.led + (profile().lighting ? "" : " 🔒") : "",
+        p.http
+          ? "HTTP " + JSON.stringify(p.http) + (profile().port ? "" : " 🔒")
+          : "",
+        ...p.steps.map((s) =>
+          s.kind === "key" ? displayKey(s.value) : s.kind + " " + s.value,
+        ),
+        p.note,
+      ]
+        .filter(Boolean)
+        .join(" → ") || t("No actions", "无动作"),
+    );
     if (smoke)
       send("smoke", {
         result: JSON.stringify({
@@ -598,8 +1123,14 @@ window.receive = (m) => {
           error: device.error,
           actions: $("list").children.length,
           profiles: $("nav").children.length,
-          preview: m.preview,
+          templates: library.length,
+          docs: deckDocs.length,
+          preview: p,
           overflow: document.documentElement.scrollWidth > innerWidth,
+          editorHeight: document.querySelector(".cm-scroller").offsetHeight,
+          selectable: getComputedStyle($("save")).userSelect,
+          tipContrast: getComputedStyle(document.querySelector(".cm-content"))
+            .color,
         }),
       });
   }

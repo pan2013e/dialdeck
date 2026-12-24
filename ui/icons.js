@@ -1,0 +1,67 @@
+const paths = {
+  home: "M3 10 12 3l9 7v10H3z M9 20v-7h6v7",
+  plus: "M12 5v14M5 12h14",
+  check: "M4 12l5 5L20 6",
+  play: "M6 4l13 8-13 8Z",
+  pause: "M7 5v14m10 0V5",
+  quit: "M6.4 5a9 9 0 1 0 11.2 0M12 2v9",
+  help: "M12 21a9 9 0 1 1 .01 0M9 9a3 3 0 1 1 4 2.8q-1 .4-1 2M12 17h.01",
+  import: "M12 3v12M7 10l5 5 5-5M4 15v5h16v-5",
+  export: "M12 15V3M7 8l5-5 5 5M4 15v5h16v-5",
+  save: "M4 4h12l4 4v12H4z M8 20v-7h8v7 M9 4v5h6V4",
+  rules: "M3 7h5m4 0h9M3 17h10m4 0h4 M8 5h4v4H8zM13 15h4v4h-4z",
+  reset: "M4 4v6h6M4 10a8 8 0 1 1 2 8",
+  code: "m7 6-6 6 6 6m10-12 6 6-6 6M14 4l-4 16",
+  key: "M3 5h18v14H3zM7 9h.01M11 9h.01M15 9h.01M7 14h10",
+  left: "M3 4v6h6 M3 10a9 9 0 1 1 2 8",
+  right: "M21 4v6h-6M21 10a9 9 0 1 0-2 8",
+  press: "M12 21a9 9 0 1 1 .01 0M12 16a4 4 0 1 1 .01 0",
+  search: "M10 17a7 7 0 1 1 .01 0M15 15l6 6",
+  app: "M3 4h18v16H3z M3 9h18 M7 6.5h.01",
+  ai: "M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5Z",
+  terminal: "m4 6 6 6-6 6m8 0h8",
+  browser: "M12 21a9 9 0 1 1 .01 0M3 12h18M12 3q8 9 0 18-8-9 0-18",
+  file: "M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5",
+  camera: "M3 7h5l2-3h4l2 3h5v13H3zM12 17a4 4 0 1 1 .01 0",
+  chevron: "m9 6 6 6-6 6",
+  expand: "M4 10V4h6m10 10v6h-6M4 4l6 6m4 4 6 6",
+  close: "M6 6l12 12M18 6 6 18",
+  book: "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14",
+};
+function glyph(id) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("glyph");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[id] || paths.app);
+  svg.append(path);
+  return svg;
+}
+function profileIcon(p, isDefault = false) {
+  const g = library.find((x) => x.name === p.name)?.group;
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  badge.dataset.category = g || "Custom";
+  badge.append(
+    glyph(
+      isDefault
+        ? "home"
+        : p.disabled
+          ? "pause"
+          : {
+              AI: "ai",
+              Web: "browser",
+              Office: "file",
+              Code: "code",
+              Creative: "camera",
+              Terminal: "terminal",
+            }[g] || "app",
+    ),
+  );
+  return badge;
+}
+function decorate(id, icon) {
+  $(id).querySelector(".glyph")?.remove();
+  $(id).prepend(glyph(icon));
+}

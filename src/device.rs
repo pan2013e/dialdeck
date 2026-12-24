@@ -1,4 +1,4 @@
-//! Only the 3 + 1, kind 11 layout. No firmware, layout, lighting or reset commands.
+//! Only the 3 + 1, kind 11 layout. No firmware, layout or reset commands.
 use anyhow::{Context, Result, ensure};
 use hidapi::{HidApi, HidDevice};
 use serde::{Deserialize, Serialize};
@@ -26,12 +26,14 @@ fn connect() -> Result<(HidDevice, String)> {
     );
     Ok((dev, serial))
 }
+
 fn send(d: &HidDevice, bytes: &[u8]) -> Result<()> {
     let mut buf = [0; 65];
     buf[..bytes.len()].copy_from_slice(bytes);
     ensure!(d.write(&buf)? == 65, "HID 报告不完整");
     Ok(())
 }
+
 fn read(d: &HidDevice) -> Result<Vec<u8>> {
     let mut r = vec![0; 65];
     ensure!(
@@ -40,6 +42,7 @@ fn read(d: &HidDevice) -> Result<Vec<u8>> {
     );
     Ok(r)
 }
+
 fn layer(d: &HidDevice) -> Result<Rows> {
     send(d, &[3, 0xfa, 25, 0, 1])?;
     (1..=25)
@@ -50,6 +53,7 @@ fn layer(d: &HidDevice) -> Result<Rows> {
         })
         .collect()
 }
+
 fn simple(r: &[u8]) -> Option<u8> {
     if r.len() == 65
         && r[4] == 1
@@ -62,10 +66,12 @@ fn simple(r: &[u8]) -> Option<u8> {
         None
     }
 }
+
 pub fn probe() -> Result<Vec<Option<u8>>> {
     let (d, _) = connect()?;
     Ok(layer(&d)?.iter().map(|r| simple(r)).collect())
 }
+
 #[derive(Serialize, Deserialize)]
 struct Backup {
     serial: String,
@@ -92,6 +98,7 @@ fn resolve(rows: &Rows, codes: [u8; 6]) -> Result<[usize; 6]> {
     }
     Ok(slots)
 }
+
 fn packet(row: &[u8]) -> Result<Vec<u8>> {
     ensure!(
         simple(row).is_some() && row[..2] == [3, 250] && (1..=25).contains(&row[2]) && row[3] == 1,
@@ -101,6 +108,7 @@ fn packet(row: &[u8]) -> Result<Vec<u8>> {
     p[1] = 0xfd;
     Ok(p)
 }
+
 fn plan_update(current: &Rows, b: &Backup, restore: bool) -> Result<Rows> {
     ensure!(current.len() == 25 && b.rows.len() == 25, "备份不完整");
     let mut next = current.clone();
@@ -126,6 +134,7 @@ fn plan_update(current: &Rows, b: &Backup, restore: bool) -> Result<Rows> {
     }
     Ok(next)
 }
+
 fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
     let mut current = layer(d)?;
     let next = plan_update(&current, b, restore)?;
@@ -151,6 +160,7 @@ fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
     }
     Ok(())
 }
+
 pub fn change(dir: &Path, calibration: Option<[u8; 6]>) -> Result<()> {
     let (d, serial) = connect()?;
     ensure!(
@@ -183,6 +193,16 @@ pub fn change(dir: &Path, calibration: Option<[u8; 6]>) -> Result<()> {
         fs::rename(&path, dir.join("last-restored.json"))?;
         Ok(())
     }
+}
+
+/// Kind 11 only. The caller enforces explicit per-app permission and rate limiting.
+/// Protocol reference: WonKey internal/ch57/actions.go (K884xFD).
+pub fn set_effect(mode: u8) -> Result<()> {
+    ensure!(mode <= 5, "Unsupported LED mode");
+    let (d, _) = connect()?;
+    send(&d, &[3, 0xfe, 0xb0, 0, mode])?;
+    sleep(Duration::from_millis(40));
+    send(&d, &[3, 0xfd, 0xfe, 0xff])
 }
 
 #[cfg(test)]

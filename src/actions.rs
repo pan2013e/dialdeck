@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow, bail, ensure};
-use enigo::{Direction, Enigo, Key, Keyboard};
+use enigo::{Axis, Direction, Enigo, Key, Keyboard, Mouse};
 use rquickjs::{CatchResultExt, Context, Runtime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -11,24 +11,43 @@ pub struct Binding {
     pub key: String,
     pub script: String,
 }
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Profile {
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub lighting: bool,
+    #[serde(default)]
+    pub port: Option<u16>,
     pub name: String,
     pub app: String,
     pub title: String,
     pub bindings: [Binding; 6],
 }
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Config {
     pub profiles: Vec<Profile>,
     pub pinned: Option<usize>,
     pub paused: bool,
+    #[serde(default)]
+    pub language: String,
 }
 
 pub const INPUTS: [&str; 6] = ["key1", "key2", "key3", "left", "press", "right"];
 
 pub fn defaults() -> Config {
+    let mut c = catalog();
+    c.profiles.truncate(1);
+    c
+}
+
+pub fn catalog() -> Config {
     let create = |name: &str, app: &str, title: &str, keys: [(&str, &str); 6]| Profile {
+        disabled: false,
+        lighting: false,
+        port: None,
         name: name.into(),
         app: app.into(),
         title: title.into(),
@@ -58,6 +77,7 @@ pub fn defaults() -> Config {
         ]
     };
     Config {
+        language: "system".into(),
         paused: false,
         pinned: None,
         profiles: vec![
@@ -76,7 +96,7 @@ pub fn defaults() -> Config {
             ),
             create(
                 "Codex",
-                "codex",
+                "=codex",
                 "",
                 [
                     ("待处理会话", "Mod+Alt+A"),
@@ -116,6 +136,7 @@ pub fn defaults() -> Config {
         ],
     }
 }
+
 pub fn canonical(path: &str, name: &str) -> String {
     let p = path.to_lowercase().replace('\\', "/");
     let exe = p
@@ -135,18 +156,22 @@ pub fn canonical(path: &str, name: &str) -> String {
         exe.into()
     }
 }
+
 fn matches(s: &str, rule: &str) -> bool {
     rule.trim().is_empty()
-        || rule
-            .to_lowercase()
-            .split('|')
-            .map(str::trim)
-            .any(|q| !q.is_empty() && s.to_lowercase().contains(q))
+        || rule.to_lowercase().split('|').map(str::trim).any(|q| {
+            !q.is_empty()
+                && match q.strip_prefix('=') {
+                    Some(exact) => s.to_lowercase() == exact,
+                    None => s.to_lowercase().contains(q),
+                }
+        })
 }
+
 impl Config {
     pub fn select(&self, app: &str, title: &str) -> usize {
         if let Some(i) = self.pinned {
-            return i;
+            return if self.profiles[i].disabled { 0 } else { i };
         }
         self.profiles
             .iter()
@@ -155,7 +180,7 @@ impl Config {
             .rev()
             .filter(|(_, p)| matches(app, &p.app) && matches(title, &p.title))
             .max_by_key(|(_, p)| !p.title.trim().is_empty())
-            .map_or(0, |(i, _)| i)
+            .map_or(0, |(i, p)| if p.disabled { 0 } else { i })
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(
@@ -174,6 +199,11 @@ impl Config {
                 i == 0 || !p.app.trim().is_empty() || !p.title.trim().is_empty(),
                 "需要应用名或标题规则"
             );
+            ensure!(
+                i != 0 || (!p.lighting && p.port.is_none() && !p.disabled),
+                "Default mapping must stay local with original lighting"
+            );
+            ensure!(p.port.is_none_or(|n| n >= 1024), "Port must be 1024–65535");
             for b in &p.bindings {
                 ensure!(
                     b.label.len() <= 120 && b.key.len() <= 100 && b.script.len() <= 8192,
@@ -189,6 +219,7 @@ impl Config {
         Ok(())
     }
 }
+
 fn parse(value: &str) -> Result<Vec<Key>> {
     let mut parts = value
         .split('+')
@@ -287,29 +318,61 @@ fn parse(value: &str) -> Result<Vec<Key>> {
     keys.push(key);
     Ok(keys)
 }
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", content = "value", rename_all = "lowercase")]
+pub enum Step {
+    Key(String),
+    Text(String),
+    Scroll(i32),
+}
+
 pub fn execute(plan: &Plan) -> Result<()> {
-    if plan.keys.is_empty() {
+    if plan.steps.is_empty() {
         return Ok(());
     }
     let mut kb = Enigo::new(&Default::default()).map_err(|e| anyhow!("{e}"))?;
-    for chord in &plan.keys {
-        let keys = parse(chord)?;
-        for k in &keys[..keys.len() - 1] {
-            kb.key(*k, Direction::Press)?;
-        }
-        kb.key(*keys.last().unwrap(), Direction::Click)?;
-        for k in keys[..keys.len() - 1].iter().rev() {
-            kb.key(*k, Direction::Release)?;
+    for step in &plan.steps {
+        match step {
+            Step::Text(s) => kb.text(s)?,
+            Step::Scroll(n) => kb.scroll(*n, Axis::Vertical)?,
+            Step::Key(chord) => {
+                let keys = parse(chord)?;
+                for k in &keys[..keys.len() - 1] {
+                    kb.key(*k, Direction::Press)?;
+                }
+                kb.key(*keys.last().unwrap(), Direction::Click)?;
+                for k in keys[..keys.len() - 1].iter().rev() {
+                    kb.key(*k, Direction::Release)?;
+                }
+            }
         }
     }
     Ok(())
 }
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Plan {
-    pub keys: Vec<String>,
+    pub steps: Vec<Step>,
     pub note: String,
     pub state: Value,
+    pub led: Option<u8>,
+    pub http: Option<Value>,
 }
+
+pub fn authorize(p: &Profile, index: usize, app: &str, title: &str, plan: &Plan) -> Result<()> {
+    let specific = index > 0 && !p.disabled && matches(app, &p.app) && matches(title, &p.title);
+    ensure!(
+        plan.led.is_none() || specific && p.lighting,
+        "LED permission required on a matching app profile"
+    );
+    ensure!(
+        plan.http.is_none() || specific && p.port.is_some(),
+        "Set a local port on a matching app profile"
+    );
+    Ok(())
+}
+
 fn js(src: &str) -> Result<String> {
     let runtime = Runtime::new().map_err(|e| anyhow!("{e}"))?;
     runtime.set_memory_limit(8 * 1024 * 1024);
@@ -323,6 +386,7 @@ fn js(src: &str) -> Result<String> {
             .map_err(|e| anyhow!("JS · {e}"))
     })
 }
+
 fn compile(body: &str) -> Result<()> {
     ensure!(body.len() <= 8192, "脚本过长");
     js(&format!(
@@ -331,56 +395,73 @@ fn compile(body: &str) -> Result<()> {
     ))?;
     Ok(())
 }
+
 pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) -> Result<Plan> {
     ensure!(index < 6, "未知按键");
     if b.script.is_empty() {
         parse(&b.key)?;
         return Ok(Plan {
-            keys: vec![b.key.clone()],
+            steps: vec![Step::Key(b.key.clone())],
+            led: None,
+            http: None,
             note: String::new(),
             state: state.clone(),
         });
     }
     ensure!(b.script.len() <= 8192, "脚本过长");
-    let ctx = json!({"app":app,"profile":profile,"input":INPUTS[index],"delta":match index{3=> -1,5=>1,_=>0},"platform":std::env::consts::OS});
+    let ctx = json!({
+        "app": app,
+        "profile": profile,
+        "input": INPUTS[index],
+        "delta": match index { 3 => -1, 5 => 1, _ => 0 },
+        "platform": std::env::consts::OS
+    });
     let code = format!(
-        r#"
- (()=>{{
- const state={state}, keys=[];
- let note="";
- const deck=Object.freeze({{
-   key(k){{if(keys.length>=12)throw Error("最多 12 个动作");keys.push(String(k))}},
-   media(k){{if(!["VolumeUp","VolumeDown","Mute","PlayPause","NextTrack","PrevTrack"].includes(k))throw Error("媒体键无效");this.key(k)}},
-   show(s){{note=String(s)}}
- }});
- const fn=new Function("ctx","deck","state", {});
- const out=fn(Object.freeze({ctx}),deck,state);
- if(out && typeof out.then==="function")throw Error("仅支持同步脚本");
- return JSON.stringify({{keys,note,state}});
- }})()"#,
+        "({})({ctx},{state},{})",
+        include_str!("runtime.js").trim().trim_end_matches(';'),
         serde_json::to_string(&b.script)?
     );
     let output = js(&code)?;
     ensure!(output.len() < 16384, "脚本结果超长");
     let result: Plan = serde_json::from_str(&output)?;
     ensure!(
-        result.keys.len() <= 12
+        result.steps.len() <= 12
             && result.note.len() <= 300
             && result.state.is_object()
             && result.state.to_string().len() <= 4096,
         "脚本结果超出限制"
     );
-    for key in &result.keys {
-        parse(key)?;
+    for step in &result.steps {
+        match step {
+            Step::Key(key) => {
+                parse(key)?;
+            }
+            Step::Text(text) => ensure!(
+                text.len() <= 1024 && !text.chars().any(char::is_control),
+                "Use a single line up to 1024 bytes"
+            ),
+            Step::Scroll(n) => ensure!((-20..=20).contains(n), "Scroll range: -20..20"),
+        }
+    }
+    ensure!(result.led.is_none_or(|n| n <= 5), "Invalid LED mode");
+    if let Some(h) = &result.http {
+        ensure!(
+            h.to_string().len() <= 4096
+                && h["event"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty() && s.len() <= 80),
+            "Invalid HTTP event"
+        );
     }
     Ok(result)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn selection() {
-        let mut c = defaults();
+        let mut c = catalog();
         c.validate().unwrap();
         assert_eq!(
             canonical(
@@ -400,7 +481,7 @@ mod tests {
     }
     #[test]
     fn saved_configuration() {
-        let mut c = defaults();
+        let mut c = catalog();
         c.profiles[2].app = "bridge | photoshop".into();
         c.profiles[2].title = "editor | raw".into();
         let copy: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
@@ -414,14 +495,47 @@ mod tests {
     }
     #[test]
     fn shared_state_and_media() {
-        let b=Binding{label:"test".into(),key:String::new(),script:"state.count=(state.count||0)+ctx.delta;deck.media(ctx.delta>0?'VolumeUp':'VolumeDown')".into()};
+        let b = Binding {
+            label: "test".into(),
+            key: String::new(),
+            script: "state.count = (state.count || 0) + ctx.delta;
+                     deck.media(ctx.delta > 0 ? 'VolumeUp' : 'VolumeDown')"
+                .into(),
+        };
         let a = plan(&b, "desktop", "home", 5, &json!({})).unwrap();
         assert_eq!(a.state["count"], 1);
-        assert_eq!(a.keys, ["VolumeUp"]);
+        assert_eq!(a.steps, [Step::Key("VolumeUp".into())]);
         let a = plan(&b, "desktop", "home", 3, &a.state).unwrap();
         assert_eq!(a.state["count"], 0);
-        assert_eq!(a.keys, ["VolumeDown"]);
+        assert_eq!(a.steps, [Step::Key("VolumeDown".into())]);
     }
+    #[test]
+    fn fallback_and_permissions() {
+        let mut c = catalog();
+        assert_eq!(defaults().profiles.len(), 1);
+        let mut p = check("deck.led(3);deck.http('focus',{n:1})").unwrap();
+        c.profiles[2].disabled = true;
+        assert_eq!(c.select("photoshop", "Camera Raw"), 0);
+        assert!(authorize(&c.profiles[0], 0, "codex", "", &p).is_err());
+        assert!(authorize(&c.profiles[1], 1, "codex", "", &p).is_err());
+        c.profiles[1].lighting = true;
+        c.profiles[1].port = Some(9000);
+        assert!(authorize(&c.profiles[1], 1, "codex", "", &p).is_ok());
+        assert!(authorize(&c.profiles[1], 1, "notepad", "", &p).is_err());
+        p.http = None;
+        assert!(authorize(&c.profiles[1], 0, "codex", "", &p).is_err());
+        assert!(check("deck.led(6)").is_err());
+        assert!(check("deck.text('a\\nb')").is_err());
+        assert!(check("deck.scroll(21)").is_err());
+        assert_eq!(
+            check("deck.agent('review');deck.repeat(2,'A');deck.text('x');deck.scroll(2)")
+                .unwrap()
+                .steps
+                .len(),
+            5
+        );
+    }
+
     fn check(script: &str) -> Result<Plan> {
         plan(
             &Binding {
@@ -440,7 +554,7 @@ mod tests {
         let p = check("state.n=ctx.delta;deck.key('Ctrl+Shift+Tab');deck.show(ctx.app)").unwrap();
         assert_eq!(p.state["n"], -1);
         assert_eq!(p.note, "codex");
-        assert_eq!(p.keys, ["Ctrl+Shift+Tab"]);
+        assert_eq!(p.steps, [Step::Key("Ctrl+Shift+Tab".into())]);
         assert!(check("fetch('https://example.org')").is_err());
         assert!(check("deck.key('F13')").is_err());
         assert!(check("while(true){}").is_err());

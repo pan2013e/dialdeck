@@ -1,10 +1,12 @@
 [package]
 name = "dialdeck"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 
 [dependencies]
+rfd = '0.17'
+sys-locale = '0.3'
 anyhow = '1'
 rquickjs = '0.15'
 fs2 = '0.4'
@@ -26,3 +28,6 @@ windows-sys = {version="0.61",features=["Win32_UI_Input","Win32_UI_WindowsAndMes
 
 [profile.release]
 strip = true
+opt-level = "s"
+lto = "thin"
+codegen-units = 1

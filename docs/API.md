@@ -1,0 +1,97 @@
+# DialDeck JavaScript API · 脚本指南
+
+## Execution model · 执行方式
+
+Choose a control → JavaScript → Expand. Type `deck.` or `ctx.` for completions, or press Ctrl+Space. Use arrow keys and Enter or Tab to select, Tab to advance snippet fields, Escape to dismiss. Hover a method for help. A signature appears under the editor while entering arguments. If an input method captures Ctrl+Space, type the dot to open suggestions. The editor supports the DialDeck API and basic JS keywords. It does not run a TypeScript server.
+
+选择动作，打开 JavaScript，点“展开编辑器”。输入 `deck.` 或 `ctx.` 会自动提示，也可按 Ctrl+空格。方向键选择，回车或 Tab 插入，Tab 跳转参数，Esc 关闭。悬停查看方法说明，输入参数时下方显示签名。补全针对本应用 API 和常用 JS 关键字。
+
+Each press or detent runs a synchronous function body with `ctx`, `deck` and `state` in a fresh QuickJS context. A nonempty script takes precedence over the shortcut. Calls build a plan. Nothing is sent on a script or validation error. Test shows the plan using an empty state and the first process rule as a sample. Real runs check the foreground app again and require permissions before effects. LED and local event requests are handled first, then input steps in order. There is no delay or rollback. HTTP completes asynchronously.
+
+每次按下或转动一格都在新的 QuickJS 上下文执行同步函数体。非空脚本优先。试运行仅预览，使用空状态和第一条进程规则作为示例，不能代表真实应用一定响应。脚本和计划校验完成后才执行，灯效与本地事件在前，按键、文本和滚动按调用顺序执行。HTTP 异步完成。没有自动等待或撤销。
+
+## Inputs · 输入
+
+| Field | Value |
+|---|---|
+| `ctx.app` | Lowercase normalized foreground process, e.g. `codex`. 前台进程名，通常不含 .exe 或 .app |
+| `ctx.profile` | Stored profile name. 保存的配置名，可能与翻译后的名称不同 |
+| `ctx.platform` | `windows`, `macos`, `linux` |
+| `ctx.input` | `key1`, `key2`, `key3`, `left`, `press`, `right` |
+| `ctx.delta` | −1 left, +1 right, 0 otherwise. 左负右正，其他为零 |
+| `state` | JSON object shared across one profile, reset by Save or restart. 同一配置共享，保存或重启清空 |
+
+## Actions · 动作
+
+| Call | Behavior |
+|---|---|
+| `deck.key(chord)` | One shortcut. 单次组合键 |
+| `deck.sequence(...chords)` | Consecutive chords, no delay. 连续组合键，无延时 |
+| `deck.repeat(count, chord)` | Integer 1–12. 重复指定次数 |
+| `deck.text(value)` | One line, up to 1024 UTF-8 bytes. 单行文字，禁止控制字符 |
+| `deck.scroll(lines)` | Integer −20 to 20, positive down. 正数向下，接收窗口由系统决定 |
+| `deck.media(name)` | VolumeUp, VolumeDown, Mute, PlayPause, NextTrack, PrevTrack |
+| `deck.agent(action)` | Translate an app-specific action to its desktop chord. 调用前台 Agent 的快捷键 |
+| `deck.show(message)` | Last message wins, 300 bytes. 更新底栏状态 |
+| `deck.http(event, data = {})` | One local JSON event, no response access. 单次本机事件 |
+| `deck.led(mode)` | Experimental mode 0–5. Explicit permission only. 实验灯效，必须按应用授权 |
+
+Modifiers are Ctrl, Alt, Shift, Cmd, Win, Meta, Super, Option and Mod. Mod means Cmd on macOS and Ctrl elsewhere. Separate components with + and put one key last. Use A–Z, 0–9, F1–F12, Tab, Space, Enter, Escape, Backspace, Delete, Left, Right, Up, Down, PageUp, PageDown, Home, End, BracketLeft, BracketRight, Minus, Equal, Comma, Period, Slash, Backslash, Semicolon, Quote or Backquote. F13–F18 are reserved as inputs. Keyboard layout and application shortcuts matter.
+
+修饰键在前，主键在后，使用加号连接。Mod 在 Mac 代表 Cmd，其余平台代表 Ctrl。请勿把 F13–F18 作为输出。特殊符号建议使用上表的键名。
+
+### Agent actions · Agent 操作
+
+| Process | Available action names |
+|---|---|
+| codex | attention, review, new, previous, next, commands, effort |
+| claude | search, new |
+| antigravity | search, files, commands, focus, model, terminal |
+
+Names are case sensitive. The mapping is based on the actual foreground app. An unsupported action aborts the plan. These actions use local shortcuts and cannot inspect chat content or agent status. For web and CLI agents use a browser or terminal rule and explicit shortcuts instead. Check the target application's shortcut preferences.
+
+动作名区分大小写，按真实前台进程选择。无法匹配时会拒绝整个计划。网页或命令行 Agent 请匹配浏览器、终端和标题。此接口不会读取对话内容或任务状态。
+
+```js
+// Codex · alternating between review and the next chat needing attention
+state.review = !state.review
+deck.agent(state.review ? "review" : "attention")
+deck.show(state.review ? "Review" : "Attention")
+```
+
+```js
+// Both dial directions · 旋钮左右转共用同一段代码
+if (ctx.delta) deck.scroll(3 * ctx.delta)
+```
+
+```js
+// VS Code · open Keyboard Shortcuts
+deck.sequence("Mod+K", "Mod+S")
+```
+
+### Local bridge · 本地桥接
+
+In the app profile's Rules → Script permissions enter the port of a service you control, 1024–65535. Blank disables it. The process and title must still match even if pinned. One POST to `http://127.0.0.1:PORT/dialdeck` per trigger, JSON body `{"event":"focus","data":{"input":"press"}}`. No DNS, redirects, credentials or response body. Event name 1–80 bytes, body up to 4096 bytes. Wait at least 250 ms between events. Use only trusted listeners, validate event names and payloads in your bridge. DialDeck does not install a listener.
+
+在“匹配规则 → 脚本权限”填写自己的本地服务端口，留空禁用。只支持本机回环 POST，下例将按键动作交给你自己的服务。请由接收端校验事件和数据。不会自动发现或连接任何 Agent 服务。固定配置仍需匹配实际进程和标题。
+
+```js
+deck.http("focus", { input: ctx.input })
+```
+
+### Lighting · 灯光
+
+Leave permission unchecked to keep device-managed lighting. The only path to lighting is an explicit call from an authorized, matching non-default profile. A profile change never sends a restore command. Mode meanings vary by firmware. The mode may remain active and mask battery or connectivity indications. There is a five-second cooldown. Raw color writes and automatic restoration are unavailable. The mode command has not been verified on this physical model.
+
+默认关闭。只有匹配的非日常配置、已授予灯光权限并且脚本显式调用时才会发送指令。间隔至少五秒。不同固件的模式含义不同，效果可能保持并覆盖电量、连接提示。切回日常时不会写入任何“恢复”指令。当前不提供逐灯 RGB 写入，未在实机上测试灯效。为保留原始指示灯，建议始终关闭。
+
+```js
+// Optional only · 仅在接受上述影响时使用
+deck.led(1)
+```
+
+## Limits and troubleshooting · 限制与排查
+
+Scripts up to 8192 bytes, 12 total keyboard/media/text/scroll steps, 4096 bytes of JSON state, 8 MiB JS heap and an approximately 60 ms cooperative timeout. No DOM, Node, arbitrary URLs, shell commands, files or asynchronous JavaScript. This is in-process execution. **Review scripts before saving**. Even a valid shortcut can operate another app or submit a form. Preview errors usually mean invalid keys, unsupported agent actions or an exceeded limit. A lock in the preview means a per-app permission is missing.
+
+脚本上限 8192 字节。按键、媒体、文本和滚动共用 12 步，状态上限 4096 字节。JS 堆 8 MiB，协作式超时约 60 毫秒。不支持 DOM、Node、任意网址、系统命令、文件读取或异步脚本。进程内执行，仅保存可信脚本。预览出现锁形图标表示缺少权限。

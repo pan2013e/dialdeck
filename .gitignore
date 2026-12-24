@@ -7,3 +7,6 @@
 .env*
 *.exe
 *.pdb
+node_modules/
+!ui/package*.json
+!examples/*.json

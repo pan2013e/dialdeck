@@ -1,0 +1,4 @@
+interface:
+  display_name: "DialDeck"
+  short_description: "Create and validate DialDeck profiles and JS controls"
+  default_prompt: "Use $dialdeck to prepare a portable profile for my macropad and validate it before import."

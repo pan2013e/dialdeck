@@ -1,0 +1,79 @@
+{
+  "format": "dialdeck/v1",
+  "profiles": [
+    {
+      "name": "Everyday",
+      "app": "",
+      "title": "",
+      "bindings": [
+        {
+          "label": "Copy",
+          "key": "Mod+C",
+          "script": ""
+        },
+        {
+          "label": "Undo",
+          "key": "Mod+Z",
+          "script": ""
+        },
+        {
+          "label": "Paste",
+          "key": "Mod+V",
+          "script": ""
+        },
+        {
+          "label": "Volume down",
+          "key": "VolumeDown",
+          "script": ""
+        },
+        {
+          "label": "Mute",
+          "key": "Mute",
+          "script": ""
+        },
+        {
+          "label": "Volume up",
+          "key": "VolumeUp",
+          "script": ""
+        }
+      ]
+    },
+    {
+      "name": "Codex",
+      "app": "=codex",
+      "title": "",
+      "bindings": [
+        {
+          "label": "Needs attention",
+          "key": "Mod+Alt+A",
+          "script": ""
+        },
+        {
+          "label": "Review",
+          "key": "Ctrl+Shift+G",
+          "script": ""
+        },
+        {
+          "label": "New chat",
+          "key": "Mod+N",
+          "script": ""
+        },
+        {
+          "label": "Previous",
+          "key": "Ctrl+Shift+Tab",
+          "script": ""
+        },
+        {
+          "label": "Review / attention",
+          "key": "Mod+Shift+P",
+          "script": "state.review = !state.review\ndeck.agent(state.review ? \"review\" : \"attention\")"
+        },
+        {
+          "label": "Next",
+          "key": "Ctrl+Tab",
+          "script": ""
+        }
+      ]
+    }
+  ]
+}
