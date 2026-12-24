@@ -14,7 +14,11 @@ fn matches_pad(d: &hidapi::DeviceInfo) -> bool {
 }
 
 // Poll only the configuration interface. The identity stays inside the watcher.
-pub fn watch(wake: std::sync::mpsc::Receiver<()>, notify: impl Fn() -> bool) {
+pub fn watch(
+    wake: std::sync::mpsc::Receiver<()>,
+    parked: &std::sync::atomic::AtomicBool,
+    notify: impl Fn() -> bool,
+) {
     let mut api = HidApi::new().ok();
     let mut previous = None;
     let mut forced = false;
@@ -39,7 +43,14 @@ pub fn watch(wake: std::sync::mpsc::Receiver<()>, notify: impl Fn() -> bool) {
             }
             previous = Some(ids);
         }
-        forced = match wake.recv_timeout(Duration::from_millis(1200)) {
+        // Windows Raw Input wakes the watcher for device changes. Slow down
+        // the safety poll while the settings renderer is absent.
+        let interval = if parked.load(std::sync::atomic::Ordering::Relaxed) {
+            Duration::from_secs(12)
+        } else {
+            Duration::from_millis(1200)
+        };
+        forced = match wake.recv_timeout(interval) {
             Ok(()) => {
                 sleep(Duration::from_millis(140));
                 while wake.try_recv().is_ok() {}

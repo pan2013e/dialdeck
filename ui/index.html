@@ -8,13 +8,31 @@
       content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
     />
     <title>DialDeck</title>
+    <script>
+      const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+      function resolveTheme(preference) {
+        return preference === "light" || preference === "dark"
+          ? preference
+          : systemDark.matches
+            ? "dark"
+            : "light";
+      }
+      document.documentElement.dataset.theme = resolveTheme("/*PREFERENCE*/");
+    </script>
     <style>
       /*STYLE*/
+      /*THEME*/
     </style>
   </head>
   <body>
     <aside>
-      <div class="brand"><span class="logo"></span>DialDeck</div>
+      <div class="brand">
+        <span class="logo"></span>DialDeck<button
+          id="appearance"
+          aria-haspopup="dialog"
+          aria-label="Appearance"
+        ></button>
+      </div>
       <button id="device" class="hardware">
         <span><i id="dot"></i>Mini 3 + 1</span
         ><small id="connection">正在检测…</small><em>›</em>
@@ -36,7 +54,11 @@
         </div>
         <div class="row tools">
           <button id="help">?</button
-          ><select id="lang" aria-label="Language"></select>
+          ><button
+            id="lang"
+            aria-haspopup="dialog"
+            aria-label="Language"
+          ></button>
         </div>
         <div class="row session">
           <button id="pause">暂停</button><button id="quit">退出</button>
@@ -116,7 +138,7 @@
         </section>
       </div>
       <footer>
-        <span id="activity">点击按键或下方动作进行编辑</span
+        <span id="activity"></span
         ><button id="reset" class="link">还原预设</button>
       </footer>
     </main>

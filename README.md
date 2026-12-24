@@ -4,11 +4,11 @@
 
 A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same six controls different jobs in each app. Runs locally with an embedded JavaScript editor. English and Simplified Chinese follow your system language.
 
-[中文指南](#中文指南) · [JavaScript API](docs/API.md) · [Example profile](examples/portable.json) · [Agent skill](.agents/skills/dialdeck/SKILL.md)
+[中文指南](#中文指南) · [Rust 实现要点](docs/RUST.md) · [JavaScript API](docs/API.md) · [Example profile](examples/portable.json) · [Agent skill](.agents/skills/dialdeck/SKILL.md)
 
 ![The Codex profile in DialDeck with three keys and a rotary dial](docs/screenshots/en-codex.webp)
 
-*The screenshots use example profiles in the Windows interface. The sidebar shows the profile you are editing. The status line at the bottom left shows which profile was selected for the last active app.*
+*The screenshots use example profiles in the Windows interface. The sidebar shows the profile you are editing. The Mode panel shows the active mapping.*
 
 ## Getting started
 
@@ -24,6 +24,14 @@ A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same si
 ![The welcome screen with a language switch and an option to skip](docs/screenshots/en-welcome.webp)
 
 </details>
+
+## Appearance and tray
+
+Open **Preferences** from the monitor, sun or moon icon beside **DialDeck**, or the globe at lower left. Choose System, Light or Dark for appearance and System, 简体中文 or English for language. System is the default. This preference stays on this computer and is not part of profile exports. The editor changes palette without resetting its text or undo history.
+
+![Appearance selector in light mode](docs/screenshots/en-appearance.webp)
+
+On Windows, close the settings window to release its WebView2 renderer after a successful save. The Rust process continues handling keys, scripts and profile matching. An invalid edit keeps the interface in memory until corrected. Reopening from the tray may take a moment. Minimizing does not release the renderer.
 
 ## Profiles
 
@@ -56,7 +64,7 @@ Select **Codex → Press dial → JavaScript** and type `deck.`. The menu shows 
 
 ### Switching, input and menus
 
-The dot in the sidebar marks the active mapping. In Automatic mode the editor follows foreground apps when there are no pending edits, dialogs or shortcut recordings. The app and profile names in the lower left show the latest match. Windows receives device change notifications. A background check every 1.2 seconds also detects attachment changes. Reconnecting only reads device settings.
+The Mode panel names the active profile. Hover it to check the process match. In Automatic mode the editor follows foreground apps when there are no pending edits, dialogs or shortcut recordings. Windows receives device change notifications. The fallback USB check runs every 1.2 seconds with the panel open and every 12 seconds after Windows releases the panel. Reconnecting only reads device settings.
 
 Key presses and dial pushes trigger on the first edge and ignore bounce for 24 ms. Turn events have a separate 5 ms filter in each direction. Right-click an action to copy, paste, reset or test it. Right-click an app to pin or manage it. Use text menus in the editor for standard editing commands. The page stays fixed while lists, dialogs and code scroll independently.
 
@@ -90,7 +98,7 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 ![DialDeck 的 Codex 应用配置、六个动作和快捷键编辑区](docs/screenshots/zh-codex.webp)
 
-*截图使用 Windows 界面和示例配置。左侧高亮的是正在编辑的配置，左下角显示上一个前台应用与实际匹配的配置。*
+*截图使用 Windows 界面和示例配置。左侧高亮的是正在编辑的配置，左下角显示生效配置。*
 
 **安装与启动**　从托盘退出旧版。Windows 用户可运行当前用户安装包，从开始菜单打开 DialDeck。便携版请整体解压，保留同目录的 DLL。需要 WebView2 Runtime。程序未签名。可在系统的“已安装的应用”中卸载，个人配置和备份会保留。界面默认跟随系统，左下角可切换语言或重新打开新手向导。
 
@@ -100,6 +108,12 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 ![首次运行可切换语言、跳过向导或继续下一步](docs/screenshots/zh-welcome.webp)
 
 </details>
+
+**外观与托盘**　点击左上角 DialDeck 旁的显示器、太阳或月亮图标，或者左下角的地球图标，打开“偏好设置”。外观可选跟随系统、浅色或深色，语言可选跟随系统、简体中文或 English。默认跟随系统，只保存在本机。切换外观时编辑器保留文本及撤销记录。
+
+![外观选项与深色模式](docs/screenshots/zh-appearance.webp)
+
+Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebView2，Rust 进程继续响应按键、运行脚本和匹配应用。存在无效修改时保留界面以免丢稿。重新打开托盘窗口会有短暂加载。最小化不会释放界面。
 
 **设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
 
@@ -121,9 +135,9 @@ Windows uses Raw Input to filter for this pad. F13–F18 can also reach other ap
 
 ![输入 deck. 后显示补全菜单和所选方法的文档](docs/screenshots/zh-suggest.webp)
 
-**侧栏与右键**　亮点代表运行中的配置。自动模式下，主面板跟随前台应用。未完成编辑、录制快捷键或打开弹窗时保留当前页面。右键配置可固定、停用或删除，右键动作可复制、粘贴、重置或试运行。除日常外，也可点右上角“删除”并确认。
+**侧栏与右键**　左下角运行模式区显示生效配置，悬停可查看进程匹配。自动模式下，主面板跟随前台应用。未完成编辑、录制快捷键或打开弹窗时保留当前页面。右键配置可固定、停用或删除，右键动作可复制、粘贴、重置或试运行。除日常外，也可点右上角“删除”并确认。
 
-**热插拔与防抖**　断线后重新接入会自动读取设备状态。Windows 监听设备变化，另有每 1.2 秒一次的后台检测。按键与旋钮按下使用 24 毫秒防抖，旋转同方向使用 5 毫秒，左右方向独立。第一次触发不等待。
+**热插拔与防抖**　断线后重新接入会自动读取设备状态。Windows 监听设备变化，另有后台检测，打开面板时每 1.2 秒一次，释放面板后每 12 秒一次。按键与旋钮按下使用 24 毫秒防抖，旋转同方向使用 5 毫秒，左右方向独立。第一次触发不等待。
 
 **导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，点击“导入并生效”后立即替换全部配置。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
 

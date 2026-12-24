@@ -31,6 +31,7 @@ pub fn import(text: &str) -> Result<Config> {
     let mut c = Config {
         profiles: data.profiles,
         language: "system".into(),
+        theme: Default::default(),
         paused: false,
         pinned: None,
     };

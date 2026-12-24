@@ -6,7 +6,7 @@ import {
   highlightActiveLine,
   drawSelection,
 } from "@codemirror/view";
-import { EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import {
   history,
   historyKeymap,
@@ -14,7 +14,12 @@ import {
   indentWithTab,
 } from "@codemirror/commands";
 import { javascript } from "@codemirror/lang-javascript";
-import { bracketMatching, indentOnInput } from "@codemirror/language";
+import {
+  bracketMatching,
+  indentOnInput,
+  syntaxHighlighting,
+  defaultHighlightStyle,
+} from "@codemirror/language";
 import {
   autocompletion,
   startCompletion,
@@ -211,13 +216,16 @@ window.mountEditor = (parent, onChange, isZh) => {
     },
     { hoverTime: 300 },
   );
-  const extensions = [
+  const appearance = new Compartment();
+  const light = syntaxHighlighting(defaultHighlightStyle);
+  let dark = document.documentElement.dataset.theme === "dark";
+  const extensions = () => [
     lineNumbers(),
     history(),
     drawSelection(),
     highlightActiveLine(),
     javascript(),
-    oneDark,
+    appearance.of(dark ? oneDark : light),
     EditorView.lineWrapping,
     indentOnInput(),
     bracketMatching(),
@@ -258,10 +266,19 @@ window.mountEditor = (parent, onChange, isZh) => {
       }
     }),
   ];
-  const view = new EditorView({ parent, extensions });
+  const view = new EditorView({ parent, extensions: extensions() });
   return {
+    setDark(next) {
+      if (next === dark) return;
+      dark = next;
+      view.dispatch({
+        effects: appearance.reconfigure(dark ? oneDark : light),
+      });
+    },
     set(value) {
-      view.setState(EditorState.create({ doc: value, extensions }));
+      view.setState(
+        EditorState.create({ doc: value, extensions: extensions() }),
+      );
       document.getElementById("signature").textContent =
         "Ctrl + Space  ·  Tab ↹";
     },

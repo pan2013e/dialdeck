@@ -6,6 +6,7 @@ mod foreground;
 use foreground::active as get_active;
 mod hook;
 mod input;
+mod panel;
 mod transfer;
 use actions::{Binding, Config};
 use anyhow::{Context, Result, ensure};
@@ -30,7 +31,7 @@ use tray_icon::{
     TrayIconBuilder,
     menu::{Menu, MenuEvent, MenuItem},
 };
-use wry::{WebView, WebViewBuilder};
+use wry::WebView;
 #[derive(Debug)]
 enum EventMsg {
     Ipc(String),
@@ -42,13 +43,16 @@ enum EventMsg {
     Exit,
     Pause,
     Notice(String),
+    #[cfg(windows)]
+    Park,
 }
 
-fn emit(web: &WebView, msg: Value) {
+fn emit(web: &Option<WebView>, msg: Value) {
+    let Some(web) = web else { return };
     let _ = web.evaluate_script(&format!("window.receive && window.receive({msg})"));
 }
 
-fn info(web: &WebView, msg: &str) {
+fn info(web: &Option<WebView>, msg: &str) {
     emit(web, json!({"notice":msg}))
 }
 
@@ -109,14 +113,16 @@ struct App {
     codes: Vec<u8>,
     gate: debounce::Debounce,
     last: Option<(String, usize)>,
+    last_match: Option<(String, usize)>,
     proxy: EventLoopProxy<EventMsg>,
     smoke: bool,
     demo: bool,
     visible: bool,
+    selection: (usize, usize),
 }
 
 impl App {
-    fn config(&self, web: &WebView) {
+    fn config(&self, web: &Option<WebView>) {
         emit(
             web,
             json!({
@@ -126,6 +132,8 @@ impl App {
                 "first": !self.dir.join("welcomed").exists(),
                 "recent": self.recent,
                 "platform": std::env::consts::OS,
+                "lastMatch":self.last_match,
+                "selection":self.selection,
                 "smoke": self.smoke
             }),
         )
@@ -178,7 +186,7 @@ impl App {
 
     fn handle(
         &mut self,
-        web: &WebView,
+        web: &Option<WebView>,
         cmd: &str,
         window: &Window,
         flow: &mut ControlFlow,
@@ -188,7 +196,9 @@ impl App {
             "ready" => {
                 self.last = None;
                 self.config(web);
-                self.hardware("read")?;
+                if !self.busy {
+                    self.hardware("read")?;
+                }
             }
             "read" => self.hardware("read")?,
             "welcomed" => {
@@ -196,12 +206,33 @@ impl App {
                     fs::write(self.dir.join("welcomed"), [])?;
                 }
             }
+            "theme" => {
+                let mut next = self.config.clone();
+                next.theme = serde_json::from_value(req["theme"].clone())?;
+                if !self.smoke {
+                    save(&self.dir, &next)?
+                }
+                self.config.theme = next.theme;
+                panel::apply(window, web, next.theme);
+                emit(web, json!({"theme":next.theme}));
+            }
+            "park" if !self.visible && !self.smoke && !self.demo => {
+                self.selection = serde_json::from_value(req["selection"].clone())?;
+                #[cfg(windows)]
+                let _ = self.proxy.send_event(EventMsg::Park);
+            }
             "language" => {
                 let pref = req["language"].as_str().unwrap_or("system");
-                self.config.language = pref.into();
+                ensure!(
+                    matches!(pref, "en" | "zh" | "system"),
+                    "Unsupported language"
+                );
+                let mut next = self.config.clone();
+                next.language = pref.into();
                 if !self.smoke {
-                    save(&self.dir, &self.config)?
+                    save(&self.dir, &next)?;
                 }
+                self.config.language = next.language;
                 emit(web, json!({"zh":chinese(pref),"language":pref}));
             }
 
@@ -293,6 +324,7 @@ impl App {
                     // Tray and locale changes can arrive while the editor is debouncing.
                     cfg.paused = self.config.paused;
                     cfg.language = self.config.language.clone();
+                    cfg.theme = self.config.theme;
                     if self.smoke {
                         cfg.validate()?;
                     } else {
@@ -350,7 +382,7 @@ impl App {
         w.set_visible(false)
     }
 
-    fn learn(&mut self, web: &WebView, k: u8) {
+    fn learn(&mut self, web: &Option<WebView>, k: u8) {
         if self.codes.len() == 6 {
             return;
         }
@@ -362,7 +394,7 @@ impl App {
         emit(web, json!({"learn":self.codes}));
     }
 
-    fn key(&mut self, web: &WebView, k: u8, down: bool, at: Instant) -> Result<()> {
+    fn key(&mut self, web: &Option<WebView>, k: u8, down: bool, at: Instant) -> Result<()> {
         if self.smoke || self.demo || (self.busy && !self.reading) {
             return Ok(());
         }
@@ -529,42 +561,14 @@ fn main() -> Result<()> {
         } else {
             "DialDeck"
         })
+        .with_theme(panel::native(config.theme))
         .with_visible(!smoke)
         .with_inner_size(size)
         .with_min_inner_size(LogicalSize::new(840., 620.))
         .with_window_icon(Some(tao::window::Icon::from_rgba(icon(), 64, 64)?))
         .build(&event_loop)?;
-    let sender = proxy.clone();
     let mut context = wry::WebContext::new(Some(dir.join("webview")));
-    let html = include_str!("../ui/index.html")
-        .replace("/*STYLE*/", include_str!("../ui/style.css"))
-        .replace("/*EDITOR*/", include_str!("../ui/editor.bundle.js"))
-        .replace("/*LIBRARY*/", include_str!("../ui/library.js"))
-        .replace("/*ICONS*/", include_str!("../ui/icons.js"))
-        .replace("/*LOGIC*/", include_str!("../ui/app.js"))
-        .replace("/*MENUS*/", include_str!("../ui/menus.js"));
-    let wv = WebViewBuilder::new_with_web_context(&mut context)
-        .with_devtools(false)
-        .with_html(html)
-        .with_navigation_handler(|u| u == "about:blank" || u.starts_with("data:text/html"))
-        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
-        .with_ipc_handler(move |req| {
-            let _ = sender.send_event(EventMsg::Ipc(req.body().clone()));
-        });
-    #[cfg(windows)]
-    let wv = {
-        use wry::WebViewBuilderExtWindows;
-        wv.with_default_context_menus(false)
-            .with_browser_accelerator_keys(false)
-    };
-    #[cfg(target_os = "linux")]
-    let web = {
-        use tao::platform::unix::WindowExtUnix;
-        use wry::WebViewBuilderExtUnix;
-        wv.build_gtk(window.default_vbox().unwrap())?
-    };
-    #[cfg(not(target_os = "linux"))]
-    let web = wv.build(&window)?;
+    let mut web = Some(panel::open(&window, &mut context, &proxy, config.theme)?);
     #[cfg(windows)]
     input::register(&window)?;
     #[cfg(not(windows))]
@@ -639,21 +643,27 @@ fn main() -> Result<()> {
         codes: vec![],
         gate: Default::default(),
         last: None,
+        last_match: None,
         proxy,
         smoke,
         demo,
         visible: !smoke,
+        selection: (0, 0),
     };
+    let parked = Arc::new(AtomicBool::new(false));
     if !smoke {
+        let idle = parked.clone();
         let sender = app.proxy.clone();
         std::thread::spawn(move || {
-            device::watch(changes, || sender.send_event(EventMsg::Refresh).is_ok())
+            device::watch(changes, &idle, || {
+                sender.send_event(EventMsg::Refresh).is_ok()
+            })
         });
     }
     let mut tick = Instant::now();
     let start = tick;
     event_loop.run(move |event, _, flow| {
-        let _keep = (&lock, &context, &tray, &wake);
+        let _keep = (&lock, &tray, &wake);
         #[cfg(not(windows))]
         let _ = &_hotkeys;
         *flow = ControlFlow::WaitUntil(tick);
@@ -672,6 +682,14 @@ fn main() -> Result<()> {
             }
             Event::UserEvent(msg) => match msg {
                 EventMsg::Notice(s) => info(&web, &s),
+                #[cfg(windows)]
+                EventMsg::Park => {
+                    if !app.visible {
+                        // The frontend only acknowledges parking after the last save succeeds.
+                        web.take();
+                        parked.store(true, Ordering::Relaxed);
+                    }
+                }
                 EventMsg::Ipc(text) => {
                     let old_lang = app.config.language.clone();
                     if let Err(e) = app.handle(&web, &text, &window, flow) {
@@ -718,6 +736,19 @@ fn main() -> Result<()> {
                     }
                 }
                 EventMsg::Show => {
+                    if web.is_none() {
+                        match panel::open(&window, &mut context, &app.proxy, app.config.theme) {
+                            Ok(view) => web = Some(view),
+                            Err(e) => {
+                                if let Some(t) = &tray {
+                                    let _ = t.set_tooltip(Some(format!("DialDeck · {e}")));
+                                }
+                                return;
+                            }
+                        }
+                    }
+                    parked.store(false, Ordering::Relaxed);
+                    emit(&web, json!({"shown":true}));
                     app.last = None;
                     app.visible = true;
                     window.set_visible(true);
@@ -726,7 +757,11 @@ fn main() -> Result<()> {
                 }
                 EventMsg::Exit => {
                     if !app.busy || app.reading {
-                        emit(&web, json!({"exitRequested":true}));
+                        if web.is_none() {
+                            *flow = ControlFlow::Exit;
+                        } else {
+                            emit(&web, json!({"exitRequested":true}));
+                        }
                     }
                 }
                 EventMsg::Pause => {
@@ -750,7 +785,8 @@ fn main() -> Result<()> {
                     if smoke && start.elapsed() > Duration::from_secs(15) {
                         std::process::exit(2)
                     }
-                    tick = Instant::now() + Duration::from_millis(180);
+                    tick =
+                        Instant::now() + Duration::from_millis(if app.visible { 180 } else { 600 });
                     *flow = ControlFlow::WaitUntil(tick);
                     if app.dir.join("show").is_file() {
                         let _ = fs::remove_file(app.dir.join("show"));
@@ -787,7 +823,10 @@ fn main() -> Result<()> {
                                 app.recent.insert(0, name.clone());
                                 app.recent.truncate(12);
                             }
-                            emit(&web, json!({"active":n,"app":name,"recent":app.recent}));
+                            if app.visible {
+                                emit(&web, json!({"active":n,"app":name,"recent":app.recent}));
+                            }
+                            app.last_match = Some((name.clone(), n));
                             app.last = Some((name, n));
                         }
                     }

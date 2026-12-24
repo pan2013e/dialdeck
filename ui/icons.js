@@ -1,4 +1,9 @@
 const paths = {
+  system: "M3 4h18v13H3zM12 17v3m-4 0h8",
+  light:
+    "M12 7a5 5 0 1 0 .001 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+  dark: "M20.5 14a9 9 0 1 1-10.4-10.5A8 8 0 0 0 20.5 14Z",
+
   trash: "M4 7h16M10 4h4M6 7l1 13h10l1-13M10 10v7m4-7v7",
   copy: "M9 9h11v12H9zM15 6V3H4v12h2",
   paste: "M9 5H5v16h14V5h-4 M9 3h6v4H9z M9 12h6m-6 4h5",

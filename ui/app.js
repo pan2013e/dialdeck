@@ -50,6 +50,66 @@ const editor = mountEditor(
   },
   () => zh,
 );
+const modes = () => ({
+  system: t("System", "跟随系统"),
+  light: t("Light", "浅色"),
+  dark: t("Dark", "深色"),
+});
+function applyAppearance() {
+  const mode = config.theme || "system";
+  const resolved = resolveTheme(mode);
+  document.documentElement.dataset.theme = resolved;
+  editor.setDark(resolved === "dark");
+  const control = $("appearance");
+  control.replaceChildren(glyph(mode));
+  control.title = t("Preferences", "偏好设置") + " · " + modes()[mode];
+  control.ariaLabel = control.title;
+  if (dialogMode === "appearance") {
+    for (const b of $("themes").children)
+      b.setAttribute("aria-pressed", b.dataset.mode === mode);
+    const lang = config.language || "system";
+    for (const b of $("languages").children)
+      b.setAttribute("aria-pressed", b.dataset.lang === lang);
+  }
+}
+systemDark.addEventListener("change", () => {
+  if (config) applyAppearance();
+});
+function preferences() {
+  openDialog(
+    t("Preferences", "偏好设置"),
+    '<div class="pref-label" id="themeLabel"></div><div id="themes" role="group" aria-labelledby="themeLabel"></div><div class="pref-label" id="langLabel"></div><div id="languages" role="group" aria-labelledby="langLabel"></div>',
+    [button(t("Done", "完成"), closeDialog, "solid")],
+    "appearance",
+  );
+  $("themeLabel").append(glyph("light"), t("Appearance", "外观"));
+  $("langLabel").append(glyph("browser"), t("Language", "语言"));
+  for (const [id, label] of [
+    ["system", t("System", "跟随系统")],
+    ["zh", "简体中文"],
+    ["en", "English"],
+  ]) {
+    const choice = button(label, () => send("language", { language: id }));
+    choice.dataset.lang = id;
+    if (id !== "system") choice.lang = id === "zh" ? "zh-CN" : "en";
+    choice.prepend(glyph("check"));
+    $("languages").append(choice);
+  }
+  for (const [mode, label] of Object.entries(modes())) {
+    const card = button("", () => send("theme", { theme: mode }));
+    card.dataset.mode = mode;
+    const sample = document.createElement("span");
+    sample.className = "sample";
+    sample.innerHTML = "<i></i><i></i><i></i>";
+    const title = document.createElement("span");
+    title.append(glyph(mode), label);
+    card.append(sample, title);
+    $("themes").append(card);
+  }
+  applyAppearance();
+}
+$("appearance").onclick = preferences;
+$("lang").onclick = preferences;
 function button(label, fn, cls = "") {
   const b = document.createElement("button");
   b.textContent = label;
@@ -93,6 +153,11 @@ $("dialog").oncancel = (e) => {
   e.preventDefault();
   closeDialog();
 };
+let hidden = false;
+function parkIfClean() {
+  if (hidden && !dirty && !composing && !problem)
+    send("park", { selection: [pi, ki] });
+}
 let revision = 0,
   sentRevision = -1,
   saveTimer,
@@ -244,38 +309,41 @@ function toggleProfile(i) {
 }
 function live() {
   txt("pause", config.paused ? t("Resume", "恢复") : t("Pause", "暂停"));
+  const current = config.pinned ?? active;
+  const label = name((config.profiles[current] || config.profiles[0]).name);
+  const known = app || config.pinned !== null;
   txt(
     "live",
     config.paused
-      ? t("Output paused", "已暂停输出")
-      : config.pinned !== null
-        ? t("Fixed · ", "固定 · ") + name(config.profiles[config.pinned].name)
-        : app
-          ? app +
-            " → " +
-            name((config.profiles[active] || config.profiles[0]).name)
-          : t("Switch to another app", "切换到其他应用试试"),
+      ? t("Paused", "已暂停")
+      : !device.codes
+        ? t("Offline", "未连接")
+        : known
+          ? t("Active · ", "生效配置 · ") + label
+          : t("Waiting for focus", "等待应用切换"),
   );
   decorate("pause", config.paused ? "play" : "pause");
   $("live").classList.toggle("paused", config.paused);
-  $("live").title = $("live").textContent;
   $("live").classList.toggle("offline", !device.codes);
-  const running = config.paused ? -1 : (config.pinned ?? (app ? active : -1));
-  [...$("nav").children].forEach((b, i) =>
-    b.classList.toggle("running", i === running),
-  );
+  $("live").title =
+    app && !config.paused && device.codes
+      ? app + " → " + label
+      : $("live").textContent;
 }
-function language() {
+function language(keepEditor = false) {
+  applyAppearance();
   document.documentElement.lang = zh ? "zh-CN" : "en";
   controls = zh
     ? ["按键 1", "按键 2", "按键 3", "旋钮左转", "按下旋钮", "旋钮右转"]
     : ["Key 1", "Key 2", "Key 3", "Turn left", "Press dial", "Turn right"];
-  $("lang").replaceChildren(
-    new Option(t("System", "跟随系统"), "system"),
-    new Option("English", "en"),
-    new Option("简体中文", "zh"),
-  );
-  $("lang").value = config.language || "system";
+  $("lang").replaceChildren(glyph("browser"), t("Language", "语言"));
+  $("lang").title =
+    t("Language", "语言") +
+    " · " +
+    (config.language === "system" || !config.language
+      ? t("System", "跟随系统")
+      : t("English", "简体中文"));
+  $("lang").ariaLabel = $("lang").title;
   for (const [id, en, cn] of [
     ["profilesTitle", "PROFILES", "应用配置"],
     ["modeTitle", "MODE", "运行模式"],
@@ -292,16 +360,11 @@ function language() {
     ["commonTitle", "Quick picks", "常用动作"],
     ["api", "API & examples ↗", "API 与示例 ↗"],
     ["test", "Test", "试运行"],
-    ["testhint", "Preview only", "仅预览，不发送按键"],
+    ["testhint", "Preview only", "仅预览"],
     [
       "tip",
-      "Record a chord or type it, e.g. Mod+Shift+P. Mod means ⌘ on Mac and Ctrl elsewhere.",
-      "录制组合键或输入 Mod+Shift+P。Mod 在 Mac 上代表 ⌘，其他系统上代表 Ctrl。",
-    ],
-    [
-      "activity",
-      "Select a control to edit it.",
-      "选择按键或旋钮动作进行编辑。",
+      platform === "macos" ? "Mod = ⌘" : "Mod = Ctrl",
+      platform === "macos" ? "Mod = ⌘" : "Mod = Ctrl",
     ],
     ["reset", "Reset profile", "重置本配置"],
   ])
@@ -337,7 +400,7 @@ function language() {
   $("add").replaceChildren(glyph("plus"));
   $("close").replaceChildren(glyph("close"));
   document.querySelector(".hardware em").replaceChildren(glyph("chevron"));
-  render();
+  render(keepEditor);
   status();
 }
 function displayKey(k) {
@@ -377,7 +440,7 @@ function renderList() {
       ),
     );
 }
-function select(i) {
+function select(i, keepEditor = false) {
   stopRecording();
   ki = i;
   renderList();
@@ -400,10 +463,10 @@ function select(i) {
       ? t("Collapse", "收起")
       : t("Expand", "展开编辑器"),
   );
-  editor.set(b.script);
+  if (!keepEditor) editor.set(b.script);
   decorate("expand", "expand");
 }
-function render() {
+function render(keepEditor = false) {
   $("nav").replaceChildren();
   $("mode").replaceChildren(new Option(t("Automatic", "自动切换"), "auto"));
   config.profiles.forEach((p, i) => {
@@ -469,12 +532,12 @@ function render() {
   );
   saveState();
   live();
-  select(ki);
+  select(ki, keepEditor);
 }
 $("toggle").onclick = () => toggleProfile(pi);
 $("mode").onchange = () =>
   setMode($("mode").value === "auto" ? null : +$("mode").value);
-$("lang").onchange = () => send("language", { language: $("lang").value });
+
 $("pause").onclick = () => send("pause");
 $("quit").onclick = quit;
 $("presets").onchange = () => {
@@ -628,12 +691,7 @@ function add(p) {
 function browse() {
   openDialog(
     t("Add an app", "添加应用"),
-    "<p>" +
-      t(
-        "Choose a starting point. Only matching apps use these actions.",
-        "挑选一个预设作为起点。只有匹配的应用才会使用这些动作。",
-      ) +
-      '</p><input id="filter"><div id="gallery"></div>',
+    '<input id="filter"><div id="gallery"></div>',
     [
       button(t("＋ Custom app", "＋ 自定义应用"), () => rules(true), "solid"),
       button(t("Done", "完成"), closeDialog),
@@ -842,10 +900,10 @@ $("browse").onclick = browse;
 function welcome(step = 0) {
   const items = [
     [
-      t("Make the dial yours", "让旋钮适应你的工作方式"),
+      t("Your controls", "三个按键，一个旋钮"),
       t(
-        "Three keys and a dial give you six actions. Start with Everyday, then add only the apps you use.",
-        "三个按键加一个旋钮，共六个动作。从日常配置开始，只添加你常用的应用。",
+        "Start with Everyday. Add profiles for the apps you use.",
+        "从“日常”开始，为常用应用添加独立配置。",
       ),
     ],
     [
@@ -858,8 +916,8 @@ function welcome(step = 0) {
     [
       t("Set up your workspace", "按应用切换动作"),
       t(
-        "Add an app or pick a recent window. Select a control, record a shortcut or write a script, then test. Edits save automatically. Use default keeps your edits while switching back to Everyday.",
-        "从预设或最近窗口添加应用。点选动作后录制快捷键或编写脚本，修改会自动保存。选择“使用日常”即可保留原配置并暂停该应用映射。",
+        "Pick a preset or a recent app. Record a shortcut or write a script. Changes save automatically.",
+        "选择预设或最近使用的应用，再录制快捷键或编写脚本。修改自动保存。",
       ),
     ],
   ];
@@ -870,11 +928,6 @@ function welcome(step = 0) {
       (step + 1) +
       ' · 03</span><div class="mini"><i>1</i><i>2</i><i>3</i><i></i></div></div><p>' +
       desc +
-      '</p><p class="muted">' +
-      t(
-        "No changes to hardware or lighting during this tour.",
-        "本向导不会更改键位和灯光。",
-      ) +
       "</p>",
     [
       button(step ? t("Back", "上一步") : t("Skip tour", "跳过向导"), () =>
@@ -1028,27 +1081,14 @@ function status() {
         ? t("Setup needed", "已连接 · 待设置")
         : t("Offline", "未连接 · 离线编辑"),
   );
+  $("setupbar").hidden = ready;
   txt(
     "hint",
-    ready
-      ? t(
-          "Press a control to check its mapping here.",
-          "在本窗口操作小键盘可检查对应动作。",
-        )
-      : connected
-        ? t(
-            "Calibrate your six controls to start using the pad.",
-            "先校准六个动作，再使用应用切换。",
-          )
-        : t(
-            "Edit offline or connect your pad by USB.",
-            "离线也可以编辑。使用 USB 连接设备后重新检测。",
-          ),
+    connected
+      ? t("Six controls need calibration.", "请校准六个动作。")
+      : t("Connect the pad via USB.", "请用 USB 连接小键盘。"),
   );
-  txt(
-    "setup",
-    ready ? t("Device ↗", "管理设备 ↗") : t("Device setup ↗", "设置设备 ↗"),
-  );
+  txt("setup", t("Device setup ↗", "设置设备 ↗"));
 }
 function devices() {
   const btns = [
@@ -1073,11 +1113,6 @@ function devices() {
       t(
         "Use six distinct letter keys for calibration. Alternatively, use your vendor tool to assign F13, F14, F15, then F16 (left), F17 (press), F18 (right).",
         "校准时需要六个不同的字母键。也可用官方工具按顺序设置 F13、F14、F15、F16（左转）、F17（按下）、F18（右转）。",
-      ) +
-      "</p><p>" +
-      t(
-        "Editing profiles never rewrites your keys.",
-        "编辑应用配置不会重新写入硬件键位。",
       ) +
       "</p>",
     btns,
@@ -1151,6 +1186,7 @@ function confirmWrite(restore) {
         () => {
           dialogMode = "";
           closeDialog();
+          $("setupbar").hidden = false;
           send(restore ? "restore" : "bind", { confirmed: true });
           $("setup").disabled = $("device").disabled = true;
           txt(
@@ -1167,25 +1203,43 @@ function confirmWrite(restore) {
 window.receive = (m) => {
   if (m.config) {
     config = m.config;
+    if (!started && m.selection) {
+      pi = m.selection[0];
+      ki = Math.min(5, m.selection[1]);
+    }
     zh = m.zh;
     platform = m.platform;
     smoke = m.smoke;
     base = m.catalog;
     library = templates(platform, base);
     recent = m.recent;
+    if (m.lastMatch) {
+      app = m.lastMatch[0];
+      active = m.lastMatch[1];
+    }
     dirty = false;
     pi = Math.min(pi, config.profiles.length - 1);
     language();
     if (!started && m.first && !smoke) welcome();
     started = true;
   }
+  if (m.theme) {
+    config.theme = m.theme;
+    applyAppearance();
+  }
+  if (m.shown) hidden = false;
   if (m.language) {
     zh = m.zh;
     config.language = m.language;
-    language();
+    language(true);
+    if (dialogMode === "appearance") {
+      preferences();
+      $("languages").querySelector('[aria-pressed="true"]').focus();
+    }
     if (dialogMode === "welcome") welcome(+$("dialog").dataset.step);
   }
   if (m.device) {
+    const wasConnected = !!device.codes;
     device = m.device;
     status();
     live();
@@ -1201,15 +1255,13 @@ window.receive = (m) => {
       } else if (dialogMode === "device") {
         devices();
       }
-      txt(
-        "activity",
-        device.codes
-          ? t(
-              "Pad reconnected · mapping refreshed",
-              "小键盘已重新连接，键位已刷新",
-            )
-          : message(device.error),
-      );
+      if (wasConnected !== !!device.codes)
+        txt(
+          "activity",
+          device.codes
+            ? t("Reconnected", "已重新连接")
+            : t("Disconnected", "设备已断开"),
+        );
     }
     $("setup").disabled = $("device").disabled = false;
     if (device.changed) {
@@ -1217,6 +1269,15 @@ window.receive = (m) => {
       else notice(t("All target slots verified", "所有目标槽位回读验证通过"));
     }
     if (smoke) {
+      const preference = config.theme;
+      for (const mode of ["dark", "light", "system"]) {
+        config.theme = mode;
+        applyAppearance();
+        if (document.documentElement.dataset.theme !== resolveTheme(mode))
+          throw Error("theme");
+      }
+      config.theme = preference;
+      applyAppearance();
       const original = zh;
       zh = false;
       language();
@@ -1253,6 +1314,7 @@ window.receive = (m) => {
       txt("preview", "");
       $("preview").classList.remove("error");
     }
+    parkIfClean();
     if (quitPending) {
       quitPending = false;
       quit();
@@ -1280,9 +1342,11 @@ window.receive = (m) => {
     quit();
   }
   if (m.hidden) {
+    hidden = true;
     dismissMenu();
     if (!problem) flush();
     closeDialog();
+    parkIfClean();
   }
 
   if (m.paused !== undefined) {
@@ -1356,6 +1420,26 @@ window.receive = (m) => {
       const oversize = () =>
         document.documentElement.scrollWidth > innerWidth ||
         document.documentElement.scrollHeight > innerHeight;
+      const rect = (selector) =>
+        document.querySelector(selector).getBoundingClientRect();
+      const middle = (selector) => {
+        const { top, bottom } = rect(selector);
+        return (top + bottom) / 2;
+      };
+      const centerGap = Math.abs(middle("#device") - middle("#device em svg"));
+      const edgeGap = Math.max(
+        ...["left", "right"].map((side) =>
+          Math.abs(rect("#nav .sel")[side] - rect("#browse")[side]),
+        ),
+      );
+      const toolGap = Math.max(
+        ...[
+          ["import", "help"],
+          ["export", "lang"],
+        ].map(([a, b]) =>
+          Math.abs(rect("#" + a + " svg").left - rect("#" + b + " svg").left),
+        ),
+      );
       const normalOverflow = oversize();
       $("expand").click();
       const expandedOverflow = oversize();
@@ -1370,7 +1454,9 @@ window.receive = (m) => {
           docs: deckDocs.length,
           preview: p,
           autosaved: !dirty,
+          theme: document.documentElement.dataset.theme,
           width: innerWidth,
+          alignmentError: Math.max(centerGap, edgeGap, toolGap),
           overflow: normalOverflow || expandedOverflow,
           editorHeight: document.querySelector(".cm-scroller").offsetHeight,
           selectable: getComputedStyle($("save")).userSelect,

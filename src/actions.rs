@@ -33,6 +33,17 @@ pub struct Config {
     pub paused: bool,
     #[serde(default)]
     pub language: String,
+    #[serde(default)]
+    pub theme: Theme,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 pub const INPUTS: [&str; 6] = ["key1", "key2", "key3", "left", "press", "right"];
@@ -78,6 +89,7 @@ pub fn catalog() -> Config {
     };
     Config {
         language: "system".into(),
+        theme: Theme::System,
         paused: false,
         pinned: None,
         profiles: vec![
@@ -459,6 +471,22 @@ pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn themes_are_local_and_backwards_compatible() {
+        let mut old = serde_json::to_value(defaults()).unwrap();
+        old.as_object_mut().unwrap().remove("theme");
+        assert_eq!(
+            serde_json::from_value::<Config>(old).unwrap().theme,
+            Theme::System
+        );
+        for t in [Theme::System, Theme::Dark, Theme::Light] {
+            let mut cfg = defaults();
+            cfg.theme = t;
+            let c: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+            assert_eq!(c.theme, t);
+            assert!(!crate::transfer::export(&cfg).unwrap().contains("\"theme\""));
+        }
+    }
     #[test]
     fn selection() {
         let mut c = catalog();

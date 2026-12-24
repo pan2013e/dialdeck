@@ -1,0 +1,398 @@
+/* Native controls and CodeMirror use the same resolved palette as the page. */
+:root {
+  color-scheme: light;
+  --surface: white;
+  --soft: #f3f6f0;
+  --accent: #456830;
+}
+aside {
+  color-scheme: dark;
+}
+.brand {
+  gap: 9px;
+}
+#appearance {
+  width: 29px;
+  height: 29px;
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  color: #d4e3d8;
+  border: 1px solid #45594a;
+  border-radius: 9px;
+  font:
+    14px "Segoe UI",
+    sans-serif;
+}
+#appearance:hover {
+  background: #344b3b;
+  color: var(--lime);
+}
+#appearance .glyph {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 960px) {
+  .brand {
+    gap: 6px;
+    font-size: 19px;
+  }
+  .brand .logo {
+    flex: none;
+  }
+  #appearance {
+    width: 26px;
+    height: 26px;
+  }
+}
+#themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+#themes button {
+  padding: 6px;
+  border-radius: 13px;
+  white-space: normal;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+#themes button[aria-pressed="true"] {
+  border-color: #86b357;
+  box-shadow: 0 0 0 2px #85b95555;
+  background: var(--soft);
+}
+#themes button > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  font-size: 13px;
+  margin: 10px 0 5px;
+}
+#themes .sample {
+  display: grid;
+  grid-template-columns: 27% 1fr;
+  grid-template-rows: 18% 1fr;
+  gap: 6px;
+  padding: 9px;
+  height: 86px;
+  border-radius: 8px;
+  overflow: hidden;
+  position: relative;
+  background: #e6eae3;
+}
+.sample i:first-child {
+  grid-row: 1/3;
+  background: #23362b;
+  border-radius: 4px;
+}
+.sample i:nth-child(2) {
+  background: #adc886;
+  width: 65%;
+  border-radius: 3px;
+}
+.sample i:last-child {
+  background: #fff;
+  border-radius: 4px;
+}
+#themes [data-mode="dark"] .sample {
+  background: #121815;
+}
+#themes [data-mode="dark"] .sample i:last-child {
+  background: #2c3933;
+}
+#themes [data-mode="system"] .sample {
+  background: linear-gradient(110deg, #e6eae3 50%, #121815 50%);
+}
+#themes [data-mode="system"] i:last-child {
+  background: linear-gradient(110deg, #fff 24%, #2c3933 24%);
+}
+#themes button[aria-pressed="true"] .sample:after {
+  content: "✓";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  font:
+    bold 13px/22px "Segoe UI",
+    sans-serif;
+  color: #19341d;
+  background: #b9ed77;
+  width: 22px;
+  height: 22px;
+  border-radius: 100%;
+}
+.appearance #content > .row:last-child button {
+  margin-left: auto;
+}
+[data-theme="light"] #code .cm-editor,
+[data-theme="light"] #code .cm-gutters {
+  background: #f5f7f4 !important;
+  color: #202c25;
+}
+[data-theme="light"] #code .cm-editor {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+[data-theme="light"] #code .cm-gutters {
+  color: #6d7b70;
+}
+[data-theme="light"] #code .cm-activeLine,
+[data-theme="light"] #code .cm-activeLineGutter {
+  background: #e6eee2;
+}
+[data-theme="light"] #code .cm-completionDetail {
+  color: #516158;
+}
+[data-theme="light"]
+  #code
+  .cm-tooltip-autocomplete
+  ul
+  li[aria-selected]
+  .cm-completionDetail {
+  color: #e4f1e7;
+}
+[data-theme="light"] #code .cm-tooltip {
+  border-color: var(--line);
+  background: white;
+}
+[data-theme="light"] #code .cm-tooltip .tip {
+  background: #f4f7ee;
+  color: #182d20;
+}
+[data-theme="light"] #code .cm-tooltip .tip code {
+  color: #456828;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --line: #343e3a;
+  --muted: #abb9b1;
+  --surface: #1c2321;
+  --soft: #29352e;
+  --accent: #b8e38a;
+  color: #eaf1eb;
+  background: #111614;
+}
+[data-theme="dark"] aside {
+  background: linear-gradient(162deg, #16231d, #0b110f);
+  border-right: 1px solid #2a3630;
+}
+[data-theme="dark"] section,
+[data-theme="dark"] dialog,
+[data-theme="dark"] #contextMenu {
+  background: var(--surface);
+  color: #eaf1eb;
+  border-color: var(--line);
+}
+[data-theme="dark"] dialog {
+  box-shadow:
+    0 25px 80px #000a,
+    0 0 0 1px #405048;
+}
+[data-theme="dark"] dialog::backdrop {
+  background: #020705a6;
+}
+[data-theme="dark"]
+  main
+  button:not(
+    .board button,
+    .tabs button,
+    #list button,
+    .link,
+    #setup,
+    #save,
+    #test,
+    #remove
+  ),
+[data-theme="dark"]
+  dialog
+  button:not(.solid, .link, #close, #gallery button, #themes button),
+[data-theme="dark"] #contextMenu button {
+  background: #27302c;
+  border-color: #3c4942;
+  color: #e2ebe5;
+}
+[data-theme="dark"] button:hover {
+  filter: brightness(1.13);
+}
+[data-theme="dark"] button.solid {
+  color: #193219;
+  background: var(--lime);
+}
+[data-theme="dark"] #setupbar {
+  background: linear-gradient(112deg, #253421, #243125);
+  border-color: #394c32;
+  color: #d3e6be;
+}
+[data-theme="dark"] #setupbar button,
+[data-theme="dark"] .link,
+[data-theme="dark"] summary,
+[data-theme="dark"] #gallery b,
+[data-theme="dark"] #toggle {
+  color: var(--accent);
+}
+[data-theme="dark"] #save:disabled,
+[data-theme="dark"] #signature,
+[data-theme="dark"] #tip,
+[data-theme="dark"] .muted,
+[data-theme="dark"] h3,
+[data-theme="dark"] .search-wrap > .glyph {
+  color: var(--muted);
+}
+[data-theme="dark"] label {
+  color: #c4d1c9;
+}
+[data-theme="dark"] input,
+[data-theme="dark"] main select,
+[data-theme="dark"] dialog select {
+  color: #e1e9e4;
+  border-color: #3a463e;
+  background: #141a17;
+}
+[data-theme="dark"] input::placeholder {
+  color: #87988e;
+}
+[data-theme="dark"] .desk {
+  background:
+    radial-gradient(#40554977 0.85px, transparent 0.9px) 0 0/11px 11px,
+    #121915;
+}
+[data-theme="dark"] #list button {
+  background: transparent;
+}
+[data-theme="dark"] #list button:hover,
+[data-theme="dark"] #close:hover {
+  background: #29342f;
+}
+[data-theme="dark"] #list button.sel,
+[data-theme="dark"] #gallery button.added,
+[data-theme="dark"] #test {
+  background: #293922;
+  border-color: #526c3d;
+  color: #dcf1c7;
+}
+[data-theme="dark"] #list button.flash {
+  background: #53723d;
+}
+[data-theme="dark"] #list button:nth-child(4):before {
+  background: var(--line);
+}
+[data-theme="dark"] #list button i,
+[data-theme="dark"] kbd,
+[data-theme="dark"] #fkey,
+[data-theme="dark"] #docs code,
+[data-theme="dark"] pre {
+  background: #2b3630;
+  color: #c0d0c5;
+}
+[data-theme="dark"] #list button.sel i,
+[data-theme="dark"] #list button.sel kbd,
+[data-theme="dark"] #preview:not(:empty) {
+  background: #38512a;
+  color: #d4f6ac;
+}
+[data-theme="dark"] .tabs {
+  background: #111714;
+}
+[data-theme="dark"] .tabs button {
+  color: var(--muted);
+}
+[data-theme="dark"] .tabs button.sel {
+  background: #344038;
+  color: #f1faf3;
+}
+[data-theme="dark"] #contextMenu button {
+  background: transparent;
+}
+[data-theme="dark"] #contextMenu button:is(:hover, :focus-visible),
+[data-theme="dark"] #docs .tip:nth-child(odd) {
+  background: #29342e;
+}
+[data-theme="dark"] #contextMenu button.danger,
+[data-theme="dark"] dialog button.danger,
+[data-theme="dark"] #remove {
+  color: #ffac9e;
+  border-color: #673f3a;
+}
+[data-theme="dark"] #preview.error:not(:empty),
+[data-theme="dark"] #save.failed,
+[data-theme="dark"] #contextMenu button.danger:hover,
+[data-theme="dark"] #remove:hover {
+  background: #4d2824;
+  color: #ffc0b8;
+}
+[data-theme="dark"] #gallery button:not(.added) {
+  background: #252e29;
+  border-color: #39443d;
+}
+[data-theme="dark"] #gallery button:hover {
+  background: #30402f;
+}
+[data-theme="dark"] #notice {
+  color: #18331e;
+  background: #c6e8a8;
+}
+[data-theme="dark"] #code .cm-editor {
+  box-shadow: 0 0 0 1px #3f4f44;
+}
+[data-theme="dark"] #code .cm-editor,
+[data-theme="dark"] #code .cm-gutters {
+  background: #121a16 !important;
+}
+
+.appearance {
+  width: min(534px, 92vw);
+}
+.appearance .pref-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.pref-label .glyph {
+  color: var(--muted);
+}
+#themes,
+#languages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+#languages button {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: inherit;
+  font-size: 14px;
+  height: 44px;
+  padding: 0;
+  border-radius: 11px;
+}
+#languages button .glyph {
+  position: absolute;
+  right: 10px;
+  display: none;
+}
+#languages button[aria-pressed="true"] {
+  background: var(--soft);
+  border-color: #86b357;
+  box-shadow: 0 0 0 2px #85b95555;
+  color: var(--accent);
+  font-weight: 600;
+}
+#languages button[aria-pressed="true"] .glyph {
+  display: block;
+}
+.appearance #content > .row:last-child {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  margin-top: 25px;
+  justify-content: space-between;
+}
+.appearance button.solid {
+  padding: 8px 24px;
+}
+.bottom #lang {
+  white-space: nowrap;
+}
