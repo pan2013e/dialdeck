@@ -2,7 +2,11 @@
 //! including report ID. The larger K8850 layout must not be assumed here.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +43,12 @@ pub struct Palette(pub [Zone; 3]);
 pub type Patch = [Option<[u8; 3]>; 3];
 
 impl Palette {
+    pub fn oriented(mut self, left: bool) -> Self {
+        if left {
+            self.0.swap(0, 2);
+        }
+        self
+    }
     /// Preserve a partial mask, but make the master On button useful even
     /// after applying a palette with all three zones set to zero.
     pub fn power_on(mut self) -> Self {
@@ -103,9 +113,104 @@ impl Palette {
     }
 }
 
+/// Only static, calibrated key colors can follow the foreground.
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    #[serde(default)]
+    pub enabled: bool,
+    pub palette: Palette,
+}
+
+#[derive(Default)]
+pub struct Follower {
+    primed: bool,
+    target: Option<(usize, Palette)>,
+    since: Option<Instant>,
+    last: Option<Instant>,
+    sent: Option<[[u8; 3]; 3]>,
+}
+impl Follower {
+    pub fn reset(&mut self) {
+        *self = Self {
+            last: self.last,
+            ..Default::default()
+        };
+    }
+    pub fn interrupt(&mut self) {
+        self.since = None;
+        self.sent = None;
+    }
+    /// Observe every sample, including departures. Consume a stable transition
+    /// once, even when a device write fails. Never replay on a fresh connection.
+    pub fn poll(
+        &mut self,
+        target: Option<(usize, Palette)>,
+        available: bool,
+        now: Instant,
+    ) -> Option<Palette> {
+        if !self.primed || self.target != target {
+            self.since = self.primed.then_some(now);
+            self.primed = true;
+            self.target = target;
+            return None;
+        }
+        let (_, palette) = target?;
+        if !available
+            || now.duration_since(self.since?) < Duration::from_millis(1200)
+            || self
+                .last
+                .is_some_and(|t| now.duration_since(t) < Duration::from_secs(15))
+        {
+            return None;
+        }
+        self.since = None;
+        let rgb = palette.0.map(Zone::rgb);
+        if self.sent == Some(rgb) {
+            return None;
+        }
+        self.last = Some(now);
+        self.sent = Some(rgb);
+        Some(palette)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn follow_only_stable_entries_with_spacing_and_no_replay() {
+        let mut f = Follower::default();
+        let t = Instant::now();
+        let a = Some((1, Palette::default()));
+        let b = Some((
+            2,
+            Palette::default().with_patch([Some([1, 2, 3]), None, None]),
+        ));
+        let mut poll = |ms, target, available| {
+            f.poll(target, available, t + Duration::from_millis(ms))
+                .is_some()
+        };
+        assert!(!poll(0, a, true));
+        assert!(!poll(2000, a, true));
+        assert!(!poll(2100, None, true));
+        assert!(!poll(2200, b, true));
+        assert!(!poll(3000, a, true));
+        assert!(!poll(4200, a, false));
+        assert!(poll(4300, a, true));
+        assert!(!poll(4400, b, true));
+        assert!(!poll(6500, b, true));
+        assert!(!poll(7000, None, true));
+        assert!(!poll(20000, a, true));
+        assert!(!poll(22000, a, true));
+        assert!(!poll(23000, b, true));
+        assert!(poll(24200, b, true));
+        f.reset();
+        assert!(f.poll(a, true, t + Duration::from_secs(60)).is_none());
+        assert!(f.poll(a, true, t + Duration::from_secs(90)).is_none());
+    }
+
     #[test]
     fn observed_key_colors_follow_the_three_first_rgb_triplets() {
         let mut scene = Palette::default();
@@ -119,6 +224,8 @@ mod tests {
         let mut out = [0; 65];
         scene.encode(&mut out).unwrap();
         assert_eq!(&out[5..14], &[118, 105, 0, 135, 0, 0, 0, 120, 0]);
+        assert_eq!(scene.oriented(true).0[0], scene.0[2]);
+        assert_eq!(scene.oriented(true).oriented(true), scene);
         scene.0[0].brightness = 50;
         scene.0[1].enabled = false;
         scene.encode(&mut out).unwrap();

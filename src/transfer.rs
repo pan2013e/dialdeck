@@ -18,6 +18,9 @@ pub fn export(c: &Config) -> Result<String> {
     };
     for p in &mut file.profiles {
         p.lighting = false;
+        if let Some(scene) = &mut p.scene {
+            scene.enabled = false;
+        }
         p.port = None;
     }
     c.validate()?;
@@ -33,11 +36,15 @@ pub fn import(text: &str) -> Result<Config> {
         language: "system".into(),
         theme: Default::default(),
         software_rendering: false,
+        knob_left: false,
         paused: false,
         pinned: None,
     };
     for p in &mut c.profiles {
         p.lighting = false;
+        if let Some(scene) = &mut p.scene {
+            scene.enabled = false;
+        }
         p.port = None;
         ensure!(
             !p.name.chars().any(char::is_control),
@@ -67,12 +74,19 @@ mod tests {
     fn file_roundtrip() {
         let mut c = crate::actions::catalog();
         c.profiles[1].lighting = true;
+        c.profiles[1].scene = Some(crate::lighting::Scene {
+            enabled: true,
+            palette: Default::default(),
+        });
         c.profiles[1].port = Some(64444);
         c.pinned = Some(1);
         let text = export(&c).unwrap();
         assert!(!text.contains("64444"));
+        let preview = serde_json::from_str::<Portable>(&text).unwrap();
+        assert!(!preview.profiles[1].scene.unwrap().enabled);
         let untrusted = text
             .replace("\"lighting\": false", "\"lighting\": true")
+            .replace("\"enabled\": false", "\"enabled\": true")
             .replace("\"port\": null", "\"port\": 9888");
         let safe = import(&untrusted).unwrap();
         assert!(
@@ -80,6 +94,9 @@ mod tests {
                 .iter()
                 .all(|p| !p.lighting && p.port.is_none())
         );
+        assert!(!safe.profiles[1].scene.unwrap().enabled);
+        c.profiles[0].scene = c.profiles[1].scene;
+        assert!(c.validate().is_err());
         assert!(safe.pinned.is_none());
         assert!(import(&text.replace(FORMAT, "other")).is_err());
         assert!(import(&text.replace("Ctrl+Shift+G", "F15")).is_err());

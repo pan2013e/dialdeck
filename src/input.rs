@@ -21,7 +21,12 @@ mod win {
         Ok(())
     }
     /// Called only with Tao's borrowed MSG, before dispatch to the window.
-    pub unsafe fn decode(ptr: *const c_void, calibrating: bool) -> Option<(u8, bool)> {
+    pub unsafe fn decode(
+        ptr: *const c_void,
+        calibrating: bool,
+        letters: u32,
+        paired: u64,
+    ) -> Option<(u8, bool, bool)> {
         // SAFETY: Tao guarantees a valid MSG for the hook duration. Buffers are stack
         // allocated, and the keyboard union is accessed only for keyboard reports.
         unsafe {
@@ -47,8 +52,15 @@ mod win {
             }
             let k = raw.data.keyboard;
             let code = match k.VKey {
-                124..=129 => k.VKey as u8 - 124 + 104,
-                65..=90 if calibrating => k.VKey as u8 - 65 + 4,
+                16 | 160 => 225,
+                17 | 162 => 224,
+                18 | 164 => 226,
+                117..=122 => k.VKey as u8 - 117 + 63,
+                124..=135 => k.VKey as u8 - 124 + 104,
+                65..=67 | 80..=82 if paired != 0 => k.VKey as u8 - 65 + 4,
+                65..=90 if calibrating || (letters & (1 << (k.VKey - 65))) != 0 => {
+                    k.VKey as u8 - 65 + 4
+                }
                 _ => return None,
             };
             let mut buf = [0u16; 512];
@@ -60,8 +72,12 @@ mod win {
                 &mut n,
             ) as usize;
             let name = String::from_utf16_lossy(buf.get(..len)?).to_ascii_lowercase();
-            name.contains("vid_514c&pid_8850&mi_01")
-                .then_some((code, k.Flags & 1 == 0))
+            let bluetooth = crate::wireless::matches(&name, paired);
+            (bluetooth || name.contains("vid_514c&pid_8850&mi_01")).then_some((
+                code,
+                k.Flags & 1 == 0,
+                bluetooth,
+            ))
         }
     }
 }
@@ -97,4 +113,64 @@ pub fn register(
         }
     }));
     Ok(manager)
+}
+/// The layer-3 radio carrier is Ctrl+Shift+Alt+F6..F11. Wait for all
+/// releases so those modifiers do not affect the user's configured shortcut.
+#[derive(Default)]
+pub struct Chord {
+    mods: u8,
+    pending: Option<(u8, bool)>,
+}
+
+impl Chord {
+    pub fn push(&mut self, code: u8, down: bool) -> Option<(u8, bool)> {
+        match code {
+            224..=226 => {
+                let bit = 1 << (code - 224);
+                if down {
+                    self.mods |= bit;
+                } else {
+                    self.mods &= !bit;
+                }
+            }
+            63..=68 if down && self.mods == 7 && self.pending.is_none() => {
+                self.pending = Some((code, true));
+                return Some((code, true));
+            }
+            63..=68 if !down && self.pending == Some((code, true)) => {
+                self.pending = Some((code, false));
+            }
+            _ => return None,
+        }
+        if self.mods == 0
+            && let Some((code, false)) = self.pending.take_if(|(_, held)| !*held)
+        {
+            return Some((code, false));
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn third_layer_uses_a_complete_chord_and_waits_for_release() {
+        for key in 63..=68 {
+            for order in [[224, 225, 226, key], [key, 226, 225, 224]] {
+                let mut chord = Chord::default();
+                assert_eq!(chord.push(key, true), None);
+                for m in 224..=226 {
+                    assert_eq!(chord.push(m, true), None);
+                }
+                assert_eq!(chord.push(key, true), Some((key, true)));
+                assert_eq!(chord.push(key, true), None);
+                for c in &order[..3] {
+                    assert_eq!(chord.push(*c, false), None);
+                }
+                assert_eq!(chord.push(order[3], false), Some((key, false)));
+                assert_eq!(chord.push(key, false), None);
+            }
+        }
+    }
 }

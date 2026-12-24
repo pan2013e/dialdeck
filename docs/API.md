@@ -92,7 +92,7 @@ deck.http("focus", { input: ctx.input })
 
 ### Lighting · 灯光
 
-The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests the last palette. Other modes depend on firmware. Manual and scripted writes share a five-second cooldown. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. Static mode and individual RGB channels were checked on a 3-key kind-11 pad.
+Bluetooth input skips LED calls and preserves other actions. On USB, key numbers refer to the selected orientation, from left to right. The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests the last palette. Other modes depend on firmware. Manual, automatic and scripted writes share a five-second cooldown. Enabling app colors does not authorize script lighting. Modes 2–5 are unverified firmware effects on this model. Avoid repeated writes for animation. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. Static mode and individual RGB channels were checked on a 3-key kind-11 pad.
 
 设备面板可手动开关。脚本调用仍要求命中非日常配置并明确授权。模式 0 请求关灯，模式 1 使用最近配色，其余模式依赖固件。手动操作和脚本共用 5 秒间隔。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。实测三键版支持常亮和逐键 RGB。
 

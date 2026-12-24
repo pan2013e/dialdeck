@@ -10,6 +10,8 @@ mod lighting;
 use lighting::Palette;
 mod panel;
 mod transfer;
+#[cfg(windows)]
+mod wireless;
 use actions::{Binding, Config};
 use anyhow::{Context, Result, ensure};
 use directories::ProjectDirs;
@@ -19,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -39,8 +41,9 @@ enum EventMsg {
     Ipc(String),
     #[cfg(not(windows))]
     Key(u8, bool, Instant),
-    Device(Value),
-    Light(Result<(u8, Palette), String>),
+    Device(Value, device::LayerMap),
+    Light(Result<(u8, Palette), String>, bool),
+    Wireless(u64),
     Refresh,
     Show,
     Exit,
@@ -103,6 +106,7 @@ fn chinese(pref: &str) -> bool {
 }
 
 struct App {
+    follower: lighting::Follower,
     last_light: Option<Instant>,
     light_mode: Option<u8>,
     palette: Palette,
@@ -117,8 +121,15 @@ struct App {
     refresh_pending: bool,
     reading: bool,
     cal: Arc<AtomicBool>,
+    inspecting: bool,
+    layers: device::LayerMap,
+    recent_layers: u8,
+    letters: Arc<AtomicU32>,
+    wireless: Arc<AtomicU64>,
     codes: Vec<u8>,
     gate: debounce::Debounce,
+    chords: [input::Chord; 2],
+    chord_focus: [Option<(String, String, bool)>; 2],
     last: Option<(String, usize)>,
     last_match: Option<(String, usize)>,
     proxy: EventLoopProxy<EventMsg>,
@@ -142,6 +153,7 @@ impl App {
                 "lastMatch":self.last_match,
                 "selection":self.selection,
                 "lighting":self.light_status(),
+                "bluetooth":self.wireless.load(Ordering::Relaxed)!=0,
                 "demo":self.demo,
                 "smoke": self.smoke
             }),
@@ -183,45 +195,90 @@ impl App {
             };
             palette.validate()?;
         }
+        self.start_light(enabled, palette, true)
+    }
+
+    fn follow(&mut self, profile: usize) {
+        if self.demo
+            || self.smoke
+            || !self.device_ready
+            || self.config.paused
+            || self.config.pinned.is_some()
+            || (self.recent_layers != 0 && self.recent_layers & 1 == 0)
+            || self.cal.load(Ordering::Relaxed)
+        {
+            self.follower.reset();
+            return;
+        }
+        let target = self.config.profiles[profile]
+            .scene
+            .filter(|s| profile != 0 && s.enabled)
+            .map(|s| (profile, s.palette));
+        let ready = !self.busy
+            && self
+                .last_light
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+        if let Some(palette) = self.follower.poll(target, ready, Instant::now()) {
+            let _ = self.start_light(true, palette, false);
+        }
+    }
+
+    fn start_light(&mut self, enabled: bool, palette: Palette, manual: bool) -> Result<()> {
         self.reserve_light()?;
+        if manual {
+            self.follower.interrupt();
+        }
         self.busy = true;
         // No binding transaction is in progress. Keep input processing active.
         self.light_pending = true;
         let proxy = self.proxy.clone();
+        let hardware = palette.oriented(self.config.knob_left);
         std::thread::spawn(move || {
             let mode = u8::from(enabled);
-            let result = device::set_effect(mode, palette)
+            let result = device::set_effect(mode, hardware)
                 .map(|()| (mode, palette))
                 .map_err(|e| format!("{e:#}"));
-            let _ = proxy.send_event(EventMsg::Light(result));
+            let _ = proxy.send_event(EventMsg::Light(result, manual));
         });
         Ok(())
     }
 
     fn hardware(&mut self, cmd: &str) -> Result<()> {
         ensure!(!self.busy, "设备忙，请稍候");
+        let radio = matches!(cmd, "bindRadio" | "restoreRadio");
+        let restore_radio = cmd == "restoreRadio";
         let job = match cmd {
             "bind" => {
                 ensure!(
                     self.cal.load(Ordering::Relaxed) && self.codes.len() == 6,
                     "请完成校准"
                 );
-                Some(Some(<[u8; 6]>::try_from(self.codes.clone()).unwrap()))
+                Some(Some(std::array::from_fn(|i| {
+                    self.codes[self.config.position(i)]
+                })))
             }
-            "restore" => Some(None),
+            "restore" | "bindRadio" | "restoreRadio" => Some(None),
             _ => None,
         };
         ensure!(!(self.smoke || self.demo) || job.is_none(), "只读自检");
         self.cal.store(false, Ordering::Relaxed);
         self.codes.clear();
         self.gate = Default::default();
+        self.chords = Default::default();
+        self.chord_focus = Default::default();
         self.reading = job.is_none();
         self.busy = true;
         let proxy = self.proxy.clone();
         let dir = self.dir.clone();
         let reconnect = cmd == "refresh";
         std::thread::spawn(move || {
-            let change = job.map(|c| device::change(&dir, c));
+            let change = job.map(|c| {
+                if radio {
+                    device::change_radio(&dir, restore_radio)
+                } else {
+                    device::change(&dir, c)
+                }
+            });
             let mut read = device::probe();
             if read.is_err() && job.is_none() && reconnect {
                 std::thread::sleep(Duration::from_millis(320));
@@ -231,14 +288,16 @@ impl App {
                 Some(Err(e)) => Some(format!("{e:#}")),
                 _ => read.as_ref().err().map(|e| format!("{e:#}")),
             };
+            let layers = read.unwrap_or_default();
             let device = json!({
-                "codes": read.ok(),
+                "codes": (!layers.codes.is_empty()).then_some(&layers.codes),
                 "backup": dir.join("original.json").is_file(),
+                "radioBackup":dir.join("wireless-layer.json").is_file(),
                 "error": error,
                 "changed": job.is_some(),
                 "reconnected": reconnect
             });
-            let _ = proxy.send_event(EventMsg::Device(json!({"device": device})));
+            let _ = proxy.send_event(EventMsg::Device(json!({"device": device}), layers));
         });
         Ok(())
     }
@@ -321,6 +380,13 @@ impl App {
                 emit(web, json!({"zh":chinese(pref),"language":pref}));
             }
 
+            "inspect" => {
+                let enabled = self.visible && req["enabled"] == true;
+                self.inspecting = enabled;
+                if enabled {
+                    self.gate = Default::default();
+                }
+            }
             "calibrate" => {
                 ensure!(!self.busy, "设备忙");
                 self.codes.clear();
@@ -340,7 +406,7 @@ impl App {
                     }
                 }
             }
-            "bind" | "restore" => {
+            "bind" | "restore" | "bindRadio" | "restoreRadio" => {
                 ensure!(self.visible && req["confirmed"] == true, "需要确认");
                 self.hardware(req["op"].as_str().unwrap())?;
             }
@@ -426,6 +492,9 @@ impl App {
                 match result {
                     Ok(cfg) => {
                         self.states = vec![json!({}); cfg.profiles.len()];
+                        if self.config.knob_left != cfg.knob_left {
+                            self.follower.reset();
+                        }
                         self.config = cfg;
                         self.last = None;
                         // Acknowledge without replacing the editor (caret, history and newer changes).
@@ -465,6 +534,7 @@ impl App {
 
     fn hide(&mut self, w: &Window) {
         self.cal.store(false, Ordering::Relaxed);
+        self.inspecting = false;
         self.visible = false;
         w.set_visible(false)
     }
@@ -481,21 +551,75 @@ impl App {
         emit(web, json!({"learn":self.codes}));
     }
 
-    fn key(&mut self, web: &Option<WebView>, k: u8, down: bool, at: Instant) -> Result<()> {
+    fn key(
+        &mut self,
+        web: &Option<WebView>,
+        k: u8,
+        down: bool,
+        at: Instant,
+        bluetooth: bool,
+    ) -> Result<()> {
         if self.smoke || self.demo || (self.busy && !self.reading && !self.light_pending) {
             return Ok(());
         }
         if self.cal.load(Ordering::Relaxed) && self.visible {
-            if down && (4..=29).contains(&k) && get_active().is_some_and(|a| a.2) {
+            if !bluetooth && down && (4..=29).contains(&k) && get_active().is_some_and(|a| a.2) {
                 self.learn(web, k)
             }
             return Ok(());
         }
+        let radio = matches!(k, 63..=68 | 224..=226);
+        let transport = usize::from(bluetooth);
+        let (k, down) = if radio {
+            let Some((code, pressed)) = self.chords[transport].push(k, down) else {
+                return Ok(());
+            };
+            (104 + code - 63, pressed)
+        } else {
+            (k, down)
+        };
+        if down {
+            let mask = if radio {
+                4
+            } else if bluetooth && !self.device_ready {
+                if (104..=109).contains(&k) { 1 } else { 0 }
+            } else {
+                self.layers.candidates(k)
+            };
+            if mask != self.recent_layers {
+                self.recent_layers = mask;
+                if self.visible {
+                    emit(web, json!({"layers":mask}));
+                }
+            }
+        }
+        let inspecting = self.visible && self.inspecting && get_active().is_some_and(|a| a.2);
+        if inspecting {
+            emit(web, json!({"signal":k,"down":down}));
+        }
         if !(104..=109).contains(&k) {
             return Ok(());
         }
-        let i = (k - 104) as usize;
-        if !self.gate.accept(i, down, at) {
+        let physical = (k - 104) as usize;
+        let i = self.config.position(physical);
+        let accepted = self.gate.accept_input(physical, down, at, bluetooth);
+        if radio {
+            if down {
+                self.chord_focus[transport] = if accepted && !inspecting && !self.config.paused {
+                    get_active()
+                } else {
+                    None
+                };
+                return Ok(());
+            }
+            let orig = self.chord_focus[transport].take();
+            if orig.is_none() || orig != get_active() {
+                return Ok(());
+            }
+        } else if !accepted {
+            return Ok(());
+        }
+        if inspecting {
             return Ok(());
         }
         let (app, title, own) = get_active().context("无法识别前台窗口")?;
@@ -508,7 +632,11 @@ impl App {
         let n = self.config.select(&app, &title);
         let p = &self.config.profiles[n];
         let b = &p.bindings[i];
-        let plan = actions::plan(b, &app, &p.name, i, &self.states[n])?;
+        let mut plan = actions::plan(b, &app, &p.name, i, &self.states[n])?;
+        if bluetooth {
+            plan.led = None;
+            plan.rgb = None;
+        }
         ensure!(
             get_active()
                 .is_some_and(|(a, t, own)| !own && a == app && self.config.select(&a, &t) == n),
@@ -516,12 +644,14 @@ impl App {
         );
         actions::authorize(p, n, &app, &title, &plan)?;
         if let Some(mode) = plan.led {
+            ensure!(self.device_ready, "Lighting requires USB");
             self.reserve_light()?;
+            self.follower.interrupt();
             self.light_mode = None;
             let palette = plan
                 .rgb
                 .map_or(self.palette, |patch| self.palette.with_patch(patch));
-            let result = device::set_effect(mode, palette);
+            let result = device::set_effect(mode, palette.oriented(self.config.knob_left));
             if result.is_ok() {
                 self.light_mode = Some(mode);
                 if mode == 1 {
@@ -622,12 +752,16 @@ fn main() -> Result<()> {
         actions::defaults()
     };
     let cal = Arc::new(AtomicBool::new(false));
+    let letters = Arc::new(AtomicU32::new(0));
+    let wireless = Arc::new(AtomicU64::new(0));
     let (wake, changes) = std::sync::mpsc::sync_channel(1);
     let mut builder = EventLoopBuilder::<EventMsg>::with_user_event();
     #[cfg(windows)]
     let rx = {
         use tao::platform::windows::EventLoopBuilderExtWindows;
         let flag = cal.clone();
+        let guide = letters.clone();
+        let paired = wireless.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let signal = wake.clone();
         builder.with_msg_hook(move |ptr| {
@@ -637,7 +771,14 @@ fn main() -> Result<()> {
                 let _ = signal.try_send(());
             }
             // SAFETY: callback receives the current MSG from the native Windows loop.
-            if let Some(ev) = unsafe { input::decode(ptr, flag.load(Ordering::Relaxed)) } {
+            if let Some(ev) = unsafe {
+                input::decode(
+                    ptr,
+                    flag.load(Ordering::Relaxed),
+                    guide.load(Ordering::Relaxed),
+                    paired.load(Ordering::Relaxed),
+                )
+            } {
                 let _ = tx.send((ev, Instant::now()));
             }
             false
@@ -726,6 +867,7 @@ fn main() -> Result<()> {
         let _ = sender.send_event(msg);
     })));
     let mut app = App {
+        follower: Default::default(),
         last_light: None,
         light_mode: None,
         palette: Palette::load(&dir),
@@ -740,8 +882,15 @@ fn main() -> Result<()> {
         refresh_pending: false,
         reading: false,
         cal,
+        letters,
+        wireless,
+        layers: Default::default(),
+        recent_layers: 0,
+        inspecting: false,
         codes: vec![],
         gate: Default::default(),
+        chords: Default::default(),
+        chord_focus: Default::default(),
         last: None,
         last_match: None,
         proxy,
@@ -755,8 +904,10 @@ fn main() -> Result<()> {
         let idle = parked.clone();
         let sender = app.proxy.clone();
         std::thread::spawn(move || {
-            device::watch(changes, &idle, || {
-                sender.send_event(EventMsg::Refresh).is_ok()
+            device::watch(changes, &idle, |bluetooth| {
+                sender
+                    .send_event(bluetooth.map_or(EventMsg::Refresh, EventMsg::Wireless))
+                    .is_ok()
             })
         });
     }
@@ -814,6 +965,14 @@ fn main() -> Result<()> {
                         info(&web, &std::mem::take(&mut warning))
                     }
                 }
+                EventMsg::Wireless(address) => {
+                    app.wireless.store(address, Ordering::Relaxed);
+                    app.gate = Default::default();
+                    app.chords = Default::default();
+                    app.chord_focus = Default::default();
+                    app.recent_layers = 0;
+                    emit(&web, json!({"bluetooth":address!=0,"layers":0}));
+                }
                 EventMsg::Refresh => {
                     if app.busy {
                         app.refresh_pending = true;
@@ -821,7 +980,7 @@ fn main() -> Result<()> {
                         report(e)
                     }
                 }
-                EventMsg::Light(result) => {
+                EventMsg::Light(result, manual) => {
                     app.busy = false;
                     app.light_pending = false;
                     app.light_mode = result.as_ref().ok().map(|(mode, p)| {
@@ -832,7 +991,10 @@ fn main() -> Result<()> {
                         }
                     });
                     let mut err = result.as_ref().err().cloned();
-                    if let Ok((1, palette)) = result {
+                    if result.is_err() {
+                        app.follower.interrupt();
+                    }
+                    if manual && let Ok((1, palette)) = result {
                         app.palette = palette;
                         if let Err(e) = palette.save(&app.dir) {
                             err = Some(format!(
@@ -850,19 +1012,30 @@ fn main() -> Result<()> {
                         json!({
                             "lighting": app.light_status(),
                             "lightError": err,
-                            "manualLight": true
+                            "manualLight": manual
                         }),
                     );
                     if std::mem::take(&mut app.refresh_pending) {
                         let _ = app.proxy.send_event(EventMsg::Refresh);
                     }
                 }
-                EventMsg::Device(mut data) => {
+                EventMsg::Device(mut data, layers) => {
+                    app.letters.store(layers.letters, Ordering::Relaxed);
+                    if app.layers.masks != layers.masks
+                        || data["device"]["reconnected"] == true
+                        || data["device"]["changed"] == true
+                        || !data["device"]["codes"].is_array()
+                    {
+                        app.recent_layers = 0;
+                    }
+                    app.layers = layers;
+                    data["layers"] = json!(app.recent_layers);
                     app.busy = false;
                     app.reading = false;
                     app.device_ready = data["device"]["codes"].is_array();
                     if !app.device_ready || data["device"]["reconnected"] == true {
                         app.light_mode = None;
+                        app.follower.reset();
                     }
                     data["lighting"] = app.light_status();
                     emit(&web, data);
@@ -872,7 +1045,7 @@ fn main() -> Result<()> {
                 }
                 #[cfg(not(windows))]
                 EventMsg::Key(k, down, at) => {
-                    if let Err(e) = app.key(&web, k, down, at) {
+                    if let Err(e) = app.key(&web, k, down, at, false) {
                         report(e)
                     }
                 }
@@ -889,7 +1062,7 @@ fn main() -> Result<()> {
                         }
                     }
                     parked.store(false, Ordering::Relaxed);
-                    emit(&web, json!({"shown":true}));
+                    emit(&web, json!({"shown":true,"layers":app.recent_layers}));
                     app.last = None;
                     app.visible = true;
                     window.set_visible(true);
@@ -916,9 +1089,9 @@ fn main() -> Result<()> {
             },
             Event::MainEventsCleared => {
                 #[cfg(windows)]
-                for ((k, down), at) in rx.try_iter() {
+                for ((k, down, bluetooth), at) in rx.try_iter() {
                     // Already on the event-loop thread. Do not post the input a second time.
-                    if let Err(e) = app.key(&web, k, down, at) {
+                    if let Err(e) = app.key(&web, k, down, at, bluetooth) {
                         report(e)
                     }
                 }
@@ -934,12 +1107,13 @@ fn main() -> Result<()> {
                         let _ = app.proxy.send_event(EventMsg::Show);
                     }
                     if let Some((name, title, own)) = get_active() {
+                        let n = app.config.select(&name, &title);
+                        app.follow(if own || name.is_empty() { 0 } else { n });
                         if own {
                             // Switching back to the same app after editing is still a new focus event.
                             app.last = None;
                             return;
                         }
-                        let n = app.config.select(&name, &title);
                         if app.last.as_ref() != Some(&(name.clone(), n)) {
                             if let Some(t) = &tray {
                                 let _ = t.set_tooltip(Some(if app.config.paused {
@@ -970,6 +1144,8 @@ fn main() -> Result<()> {
                             app.last_match = Some((name.clone(), n));
                             app.last = Some((name, n));
                         }
+                    } else {
+                        app.follower.reset();
                     }
                 }
             }

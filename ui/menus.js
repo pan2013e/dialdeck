@@ -19,6 +19,12 @@ function commandsFor(target) {
         },
         "rules",
       ]);
+    if (index)
+      options.push([
+        t("App lighting", "应用灯光"),
+        wirelessOnly() ? null : () => editLights(index),
+        "palette",
+      ]);
     if (!p.disabled)
       options.push([
         t("Pin this profile", "固定此配置"),
@@ -120,7 +126,12 @@ function commandsFor(target) {
   if (target.closest("#device,#setup")) {
     return [
       [t("Device settings", "设备设置"), devices, "rules"],
-      [t("Key lighting", "逐键调色"), editLights, "palette"],
+      [
+        t("Key lighting", "逐键调色"),
+        wirelessOnly() ? null : () => editLights(),
+        "palette",
+      ],
+      [t("Key guide", "实体按键指南"), padGuide, "key"],
       [t("Refresh device", "刷新设备"), () => send("read"), "reset"],
     ];
   }

@@ -601,7 +601,7 @@ dependencies = [
 
 [[package]]
 name = "dialdeck"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "active-win-pos-rs",
  "anyhow",
@@ -617,6 +617,7 @@ dependencies = [
  "sys-locale",
  "tao",
  "tray-icon",
+ "windows 0.62.2",
  "windows-sys 0.61.2",
  "wry",
 ]

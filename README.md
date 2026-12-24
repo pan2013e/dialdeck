@@ -96,9 +96,30 @@ Get-Content result.json
 
 Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, firmware kind 11. Other devices can share these IDs. Calibration requires six distinct letters mapping uniquely to layer 1. Confirm the mapping before writing. **Hardware writes and restore are experimental.** DialDeck saves an original snapshot with device serial, writes six slots individually and checks each response. Keep USB connected. A mismatch stops the process, possibly after partial changes. Use Device setup → Restore on the original device. A conflicting third-party mapping may prevent recovery. Keep the original backup. Never share it as a profile.
 
+### Dial position
+
+Choose **Mini 3 + 1 → Dial on left / Dial on right**. Right is the default. Keys 1–3 always count from your left. DialDeck reverses the two outer physical positions for actions, calibration, diagnostics and the next light update. Turning the pad around keeps clockwise and counterclockwise gestures unchanged. The orientation is local to your computer.
+
+### Bluetooth on Windows
+
+1. Close the vendor software. Start with working F13–F18 controls on USB layer 1. Choose **Mini 3 + 1 → Wireless → Set up layer 3**. Skip this step if already configured. It backs up six letter assignments and replaces only those slots on layer 3. This is a hardware write. Keep USB connected until verification finishes.
+2. Enable the wireless switch. In Windows Bluetooth settings add **MINI-KEYBOARD**. Disconnect USB and select layer 3 on the pad. Press a key to verify the device card shows **Bluetooth · L3**.
+3. Try the six controls in **Key guide**. The tested Bluetooth keyboard descriptor accepts ordinary keyboard usages up to 101. F13–F18 are outside this range. The third layer sends Ctrl + Shift + Alt with F6 through F11 in physical key and dial order. These combinations also reach the focused application. Check for conflicts. DialDeck waits for release before executing your action. If a key repeats continuously, turn the wireless switch off, release all keys, then reconnect.
+4. Bluetooth mode disables lighting and skips script LED calls. The tested pad turns off the backlight on unplug. Configuration and restore require USB. **Wireless → Restore layer 3** uses the local wireless-layer.json backup. The regular Restore keys button affects layer 1 only.
+
+![Bluetooth setup](docs/screenshots/en-radio.webp)
+
+### Which layer is active?
+
+Open **Controls → Key guide** and try each key and dial movement. On Windows the device card shows the layers consistent with the last observed pad key. After connecting, press a key to identify the layer. The physical layer switch did not emit a separate signal on our unit. If layers 2 and 3 send the same code, look at the dots next to the dial to distinguish them. The label resets on reconnect. Other platforms cannot reliably isolate this pad.
+
+If the pad types letters, cycle back to layer 1. Expect F13, F14 and F15 from left to right, F16 for a left turn, F17 for a press and F18 for a right turn. For a silent key, try reconnecting USB first. Restore removes the DialDeck bindings.
+
+![Physical keys and live test](docs/screenshots/en-guide.webp)
+
 ### Backlight
 
-Click **Mini 3 + 1** for master power or **Colors**. The three tiles follow left-to-right order on the tested pad. Select one to change its power, color or brightness. Use the color picker, a swatch or #RRGGBB. **Match all** copies this key's color, brightness and enabled state. **Adjust all brightness levels together** changes only the levels. Click **Apply** to send a single layer-1 update via USB.
+Click **Mini 3 + 1** for master power or **Colors**. The three tiles follow left-to-right order on the tested pad. Select one to change its power, color or brightness. Use the color picker, a swatch or #RRGGBB. **Match all** copies this key's color, brightness and enabled state. **Link brightness** changes only the levels. Click **Apply** to send a single layer-1 update via USB.
 
 ![Per-key RGB and brightness](docs/screenshots/en-rgb.webp)
 
@@ -106,7 +127,11 @@ Brightness scales each RGB channel linearly, so the slider indicates a percentag
 
 ![First-layer backlight controls](docs/screenshots/en-light.webp)
 
-No lighting writes occur on launch, detection, preview, switching apps, exit or Everyday actions. Script-based lighting still requires explicit per-app permission. Disabling permission prevents further script writes and does not restore the previous effect. No reliable lighting readback or factory reset is available on this model.
+**App lighting** is optional and experimental. Right-click an app or choose **Mini 3 + 1 → App lighting**. Edit colors, check **Apply on entry** and save. In Automatic mode DialDeck waits at least 1.2 seconds after observing the change. It drops superseded updates, skips identical colors and spaces automatic sends by at least 15 seconds. Pausing, pinning or disabling the profile suppresses this feature. Switching to Everyday keeps the last colors. Launch, reconnection, preview and exit do not replay colors. Import and export preserve palettes with automatic application turned off.
+
+![Per-app lighting](docs/screenshots/en-scene.webp)
+
+Script-based lighting still requires explicit per-app permission. Disabling permission prevents further script writes and does not restore the previous effect. No reliable lighting readback or factory reset is available on this model.
 
 Protocol references for related hardware: [WonKey mode framing](https://github.com/wimpysworld/WonKey/blob/main/internal/ch57/actions.go) and [K8850 RGB reports](https://github.com/kriomant/ch57x-keyboard-tool/pull/175). On the tested three-key unit, two distinct color patterns confirmed that the first three RGB triplets map to keys 1–3. Changing the remaining 14 positions did not reveal any additional controllable lights. The green USB indicator did not follow the backlight. A separate row of three indicators responds to the physical selector and likely shows the hardware layer. No independent command for that row, the USB indicator or any lighting beneath the knob has been confirmed.
 
@@ -139,13 +164,36 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
 
+**旋钮位置**　点「Mini 3 + 1」选择旋钮靠右（默认）或靠左。键号始终从左到右排列。翻转后，外侧两键的动作、校准顺序、信号检测和下次发送的配色一起翻转。顺逆时针动作保持不变。方向保存在本机。
+
+![旋钮靠左时的信号检测](docs/screenshots/zh-flipped.webp)
+
+**Windows 蓝牙连接**
+
+1. 首次设置用 USB 接入，确认第一层 F13–F18 可用。打开「Mini 3 + 1 → 无线设置 → 设置第三层」。若已配置请跳过。程序备份第三层六个字母键位并改写这六个位置，回读完成前不要拔线。
+2. 打开无线开关，在 Windows 蓝牙设置里添加 MINI-KEYBOARD。拔下 USB，切到第三层。按一下键，左上角应显示「蓝牙 · 第 3 层」。
+3. 在「实体按键」里逐一检查。蓝牙使用 Ctrl + Shift + Alt 搭配 F6–F11，松开后执行映射。前台应用也能收到这些组合键，注意快捷键冲突。若发生持续连发，关掉无线开关，松开所有按键后重连。
+4. 实测设备拔线会自行熄灯。无线时禁用灯光设置，脚本跳过灯光指令。接回 USB 后可在「无线设置」中用 wireless-layer.json 恢复第三层，普通的「恢复原始键位」只影响第一层。
+
+![无线按键检测](docs/screenshots/zh-bleTest.webp)
+
+**实体按键**　打开「控制布局 → 实体按键」，逐个测试三个键和旋钮。Windows 左上角显示最近一次按键信号匹配的层。切层后按一下键再看结果，重连会清空判断。若显示「2/3 层」，说明两层的这个键码相同，需看旋钮旁的指示灯。
+
+若有线小键盘开始输出字母，短按切层键回到第一层。按键应为 F13、F14、F15，旋钮左转、按下、右转应为 F16、F17、F18。若单键没有信号，先拔插 USB。「恢复原始键位」会移除 F13–F18。
+
+![按键指南与检测](docs/screenshots/zh-guide.webp)
+
 **按键背光**　点击左上角「Mini 3 + 1」开灯、关灯或进入「逐键调色」。三个按键按实测的从左到右顺序排列。选中一个键，使用独立开关、色块、取色器或十六进制颜色值。调整亮度滑块时只更新预览，点击「应用」才向第一层写入。两次发送间隔至少 5 秒。
 
 ![设备面板](docs/screenshots/zh-light.webp)
 
 ![按键颜色、独立开关与亮度](docs/screenshots/zh-rgb.webp)
 
-「同步到全部」复制所选键的颜色、亮度和开关；勾选「同时调节全部亮度」后，滑块只同步亮度，保留各键颜色。亮度通过线性缩放 RGB 实现，并非实测光照强度。关灯会保留配色，开灯复用配色，若三键全暗则重新点亮。手动应用的配色记录在本机 backlight.json。启动、重连均不重写灯光。「恢复原始键位」只恢复映射。
+「同步到全部」复制所选键的颜色、亮度和开关；勾选「联动亮度」后，滑块只同步亮度，保留各键颜色。亮度通过线性缩放 RGB 实现，并非实测光照强度。关灯会保留配色，开灯复用配色，若三键全暗则重新点亮。手动应用的配色记录在本机 backlight.json。启动、重连均不重写灯光。「恢复原始键位」只恢复映射。
+
+**应用灯光**　右键应用，或在设备面板打开「应用灯光」。选好颜色，勾选「切入时应用」并保存。该实验功能默认关闭。自动模式下，检测到切换并停留至少 1.2 秒后，才应用第一层配色。快速切换只保留最后一个目标，颜色相同会跳过，自动发送至少间隔 15 秒。暂停、固定配置或停用规则会停止跟随。回到日常时保留上次灯光。导入导出保留配色，自动应用需重新开启。
+
+![应用配色](docs/screenshots/zh-scene.webp)
 
 三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。若切换后快捷键失效，请回到设为 F13–F18 的第一层。
 

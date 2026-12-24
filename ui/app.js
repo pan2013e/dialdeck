@@ -14,6 +14,7 @@ let zh = false,
   app = "",
   active = 0,
   device = {},
+  bluetooth = false,
   dirty = false,
   recording = false,
   dialogMode = "",
@@ -222,10 +223,12 @@ function notice(s) {
 }
 function openDialog(title, html, buttons = [], mode = "") {
   stopRecording();
+  if (dialogMode === "padGuide") send("inspect", { enabled: false });
   dialogMode = mode;
   txt("title", title);
   dismissMenu();
   $("dialog").className = mode;
+  $("content").classList.remove("locked");
   $("content").innerHTML = html;
   const r = document.createElement("div");
   r.className = "row";
@@ -237,6 +240,7 @@ function openDialog(title, html, buttons = [], mode = "") {
 }
 function closeDialog() {
   dismissMenu();
+  if (dialogMode === "padGuide") send("inspect", { enabled: false });
   if (dialogMode === "learn") send("cancel");
   if (dialogMode === "welcome") send("welcomed");
   dialogMode = "";
@@ -402,6 +406,7 @@ function toggleProfile(i) {
   render();
   changed();
 }
+const wirelessOnly = () => bluetooth && !device.codes;
 function live() {
   txt("pause", config.paused ? t("Resume", "恢复") : t("Pause", "暂停"));
   const current = config.pinned ?? active;
@@ -411,7 +416,7 @@ function live() {
     "live",
     config.paused
       ? t("Paused", "已暂停")
-      : !device.codes
+      : !device.codes && !bluetooth
         ? t("Offline", "未连接")
         : known
           ? t("Active · ", "生效配置 · ") + label
@@ -419,9 +424,9 @@ function live() {
   );
   decorate("pause", config.paused ? "play" : "pause");
   $("live").classList.toggle("paused", config.paused);
-  $("live").classList.toggle("offline", !device.codes);
+  $("live").classList.toggle("offline", !device.codes && !bluetooth);
   $("live").title =
-    app && !config.paused && device.codes
+    app && !config.paused && (device.codes || bluetooth)
       ? app + " → " + label
       : $("live").textContent;
 }
@@ -449,6 +454,7 @@ function language(keepEditor = false) {
     ["quit", "Quit", "退出"],
     ["rules", "Rules", "匹配规则"],
     ["layout", "Controls", "控制布局"],
+    ["layer", "Key guide ↗", "实体按键 ↗"],
     ["shortcut", "Shortcut", "快捷键"],
     ["labelTitle", "Action name", "动作名称"],
     ["keyTitle", "Shortcut", "快捷键"],
@@ -541,7 +547,7 @@ function select(i, keepEditor = false) {
   renderList();
   const b = binding();
   txt("control", controls[i]);
-  txt("fkey", "F" + (13 + i));
+  keyCodeLabel();
   $("label").value = name(b.label);
   $("label").title = $("label").value;
   $("key").value = b.key;
@@ -731,6 +737,18 @@ document.addEventListener(
   true,
 );
 window.addEventListener("keydown", (e) => {
+  if (
+    dialogMode === "padGuide" &&
+    /^Key[ABCPQR]$/.test(e.code) &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey
+  ) {
+    e.preventDefault();
+    if (platform !== "windows" && !e.repeat)
+      showSignal(e.code.charCodeAt(3) - 61, true);
+    return;
+  }
   if (dialogMode === "learn" && /^Key[A-Z]$/.test(e.code)) {
     e.preventDefault();
     if (!e.repeat && platform !== "windows")
@@ -958,15 +976,15 @@ function rules(newApp) {
           '<select id="start"></select></label>'
         : "") +
       "<details><summary>" +
-      t("Script permissions · optional", "脚本权限 · 可选") +
+      t("Script permissions", "脚本权限") +
       "</summary><label>" +
       t("Local HTTP port · blank disables", "本机 HTTP 端口 · 留空禁用") +
       '<input id="port" type="number" min="1024" max="65535" placeholder="127.0.0.1"></label><label><input id="lighting" type="checkbox"> ' +
-      t("Allow explicit deck.led() calls", "允许脚本显式调用 deck.led()") +
+      t("Allow deck.led() and deck.rgb()", "允许 deck.led() 和 deck.rgb()") +
       "</label><p>" +
       t(
-        "Experimental. An effect may persist and obscure battery or connection indicators. Leaving the app sends no reset.",
-        "实验功能。灯效可能持久保存并遮盖电量、连接提示。离开应用不会自动重置。",
+        "Effects may persist after switching apps.",
+        "切换应用后灯效可能保留。",
       ) +
       "</p></details>",
     actions,
@@ -983,6 +1001,7 @@ function rules(newApp) {
   $("papp").value = p.app;
   $("ptitle").value = p.title;
   $("lighting").checked = p.lighting;
+  $("lighting").disabled = wirelessOnly();
   $("port").value = p.port ?? "";
   $("recent").onchange = () => {
     const s = $("recent").value;
@@ -1177,28 +1196,266 @@ function review(rows) {
   $("scripts").hidden = !scripts.length;
 }
 
+let recentLayers = 0;
+const positionOf = (i) => (config.knob_left && i < 3 ? 2 - i : i);
+function orientation() {
+  document.documentElement.classList.toggle("knobLeft", !!config.knob_left);
+  if (!$("orientation")) return;
+  [...$("orientation").children].forEach((b, i) =>
+    b.setAttribute("aria-pressed", String(!!config.knob_left === (i === 0))),
+  );
+}
+function orientationPicker() {
+  const area = document.createElement("div");
+  area.id = "orientation";
+  area.role = "group";
+  area.ariaLabel = t("Dial position", "旋钮位置");
+  for (const left of [true, false]) {
+    const b = button(
+      left ? t("Dial on left", "旋钮靠左") : t("Dial on right", "旋钮靠右"),
+      () => {
+        if (!!config.knob_left === left) return;
+        config.knob_left = left;
+        orientation();
+        changed();
+        keyCodeLabel();
+      },
+    );
+    const icon = document.createElement("i");
+    icon.className = left ? "miniLeft" : "miniRight";
+    icon.innerHTML = "<i></i><i></i><i></i><i></i>";
+    b.prepend(icon);
+    area.append(b);
+  }
+  $("diagnostic").after(area);
+  orientation();
+}
+function keyCodeLabel() {
+  const wireless = recentLayers === 4 || wirelessOnly();
+  txt(
+    "fkey",
+    wireless ? "L3 · F" + (6 + positionOf(ki)) : "F" + (13 + positionOf(ki)),
+  );
+  $("fkey").title = wireless
+    ? "Ctrl + Shift + Alt + F" + (6 + positionOf(ki))
+    : "";
+}
+function layerLabel() {
+  const layers = [1, 2, 3]
+    .filter((n) => recentLayers & (1 << (n - 1)))
+    .join("/");
+  if (wirelessOnly())
+    return recentLayers === 4
+      ? t("Bluetooth · L3", "蓝牙 · 第 3 层")
+      : t("Bluetooth", "蓝牙已连接");
+  if (!device.codes) return t("Offline", "未连接");
+  if (!layers || recentLayers === 7) return t("Layer unknown", "层号待检测");
+  return t("Last L" + layers, "上次检测 " + layers + " 层");
+}
+function signalLabel(i) {
+  return (
+    "F" + ((recentLayers === 4 || wirelessOnly() ? 6 : 13) + positionOf(i))
+  );
+}
+function syncSignals() {
+  if (dialogMode !== "padGuide") return;
+  [...$("testKeys").children].forEach(
+    (chip, i) => (chip.querySelector("b").textContent = signalLabel(i)),
+  );
+  txt("padLayer", layerLabel());
+}
+function resetGuide() {
+  for (const chip of $("testKeys").children) chip.className = "";
+  txt(
+    "padSignal",
+    device.codes || bluetooth
+      ? t("Try a key or turn the dial", "请按键或转动旋钮")
+      : t("Connect via USB", "请连接 USB"),
+  );
+  txt("padLayer", layerLabel());
+}
+function showSignal(code, down) {
+  const fn = code >= 104 && code <= 115;
+  if (!fn && (code < 4 || code > 29)) return;
+  const note = fn
+    ? "F" + (code - (recentLayers === 4 ? 98 : 91))
+    : String.fromCharCode(code + 61);
+  const i = positionOf(code - 104);
+  if (i >= 0 && i < 6)
+    $("testKeys").children[i].className = down ? "pressing" : "received";
+  const state = down ? t("down", "按下") : t("up", "松开");
+  txt(
+    "padSignal",
+    note + " · " + state + (fn ? "" : t(" · Check the layer", " · 请核对层号")),
+  );
+  txt("padLayer", layerLabel());
+}
+function padGuide() {
+  openDialog(
+    t("Physical keys", "实体按键指南"),
+    '<div id="padDrawing" aria-hidden="true"><b>1</b><b>2</b><b>3</b><div class="indicators"><i></i><i></i><i></i></div><i class="dialFace"></i></div>' +
+      '<div id="signalPanel"><div class="row"><strong id="padSignal" role="status"></strong><span id="padLayer"></span></div><div id="testKeys"></div></div>' +
+      '<div class="guideNotes"></div>',
+    [
+      button(t("Clear test", "清空检测"), resetGuide),
+      button(t("Device settings", "设备设置"), devices),
+    ],
+    "padGuide",
+  );
+  controls.forEach((label, i) => {
+    const chip = document.createElement("span");
+    chip.textContent = label;
+    const key = document.createElement("b");
+    key.textContent = signalLabel(i);
+    chip.append(key);
+    $("testKeys").append(chip);
+  });
+  for (const [label, detail] of [
+    [
+      t("Layer switch", "切层键"),
+      t(
+        "Tap to switch, then press a key. Check the three dots if two layers match.",
+        "短按切层，再按键检测。同码层看旋钮旁的三颗指示灯。",
+      ),
+    ],
+    [
+      t("Missing keys", "按键失灵"),
+      t(
+        "USB uses layer 1. Bluetooth uses layer 3. Reconnect if a key stays silent.",
+        "有线用第一层，蓝牙用第三层。无信号时重新连接。",
+      ),
+    ],
+    [
+      t("USB light", "接口灯"),
+      t(
+        "Red to green may mean fully charged.",
+        "红转绿可能表示充满电，与背光独立。",
+      ),
+    ],
+  ]) {
+    const row = document.createElement("div"),
+      heading = document.createElement("strong"),
+      copy = document.createElement("span");
+    heading.textContent = label;
+    copy.textContent = detail;
+    row.append(heading, copy);
+    document.querySelector(".guideNotes").append(row);
+  }
+  resetGuide();
+  send("inspect", { enabled: true });
+}
+$("layer").onclick = padGuide;
 function status() {
-  const connected = !!device.codes,
+  const connected = !!device.codes || bluetooth,
     ready =
-      connected &&
+      !!device.codes &&
       [104, 105, 106, 107, 108, 109].every((k) => device.codes.includes(k));
-  $("dot").style.background = connected ? "#c5f378" : "#edb057";
+
   txt(
     "connection",
-    ready
-      ? t("Ready", "已连接 · 就绪")
-      : connected
-        ? t("Setup needed", "已连接 · 待设置")
-        : t("Offline", "未连接 · 离线编辑"),
+    !device.codes && bluetooth
+      ? layerLabel()
+      : ready
+        ? platform === "windows"
+          ? layerLabel()
+          : t("Configured", "已连接 · 已配置")
+        : connected
+          ? t("Setup needed", "已连接 · 待设置")
+          : t("Offline", "未连接 · 离线编辑"),
   );
-  $("setupbar").hidden = ready;
+  $("connection").title = ready
+    ? t(
+        "Layer 1 configured. Press a key to check the last signal.",
+        "第一层已配置。按下小键盘后显示最近检测到的层。",
+      )
+    : "";
+  $("dot").style.background =
+    connected && (!recentLayers || recentLayers & 5) ? "#c5f378" : "#edb057";
+  keyCodeLabel();
+  $("setupbar").hidden = ready || (wirelessOnly() && recentLayers === 4);
+  syncSignals();
+  if ($("lighting")) $("lighting").disabled = wirelessOnly();
+  if (dialogMode === "lights" || dialogMode === "scenes") {
+    $("content").classList.toggle("locked", wirelessOnly());
+    for (const el of $("content").children)
+      if (el !== $("content").lastElementChild) el.inert = wirelessOnly();
+    updateLightControls();
+  }
   txt(
     "hint",
-    connected
-      ? t("Six controls need calibration.", "请校准六个动作。")
-      : t("Connect the pad via USB.", "请用 USB 连接小键盘。"),
+    !device.codes && bluetooth
+      ? t(
+          "Bluetooth · Switch to layer 3, then press a key.",
+          "蓝牙模式 · 切到第三层后按一下键",
+        )
+      : connected
+        ? t("Six controls need calibration.", "请校准六个动作。")
+        : t("Connect the pad via USB.", "请用 USB 连接小键盘。"),
   );
   txt("setup", t("Device setup ↗", "设置设备 ↗"));
+}
+function radioSetup() {
+  const restore = !!device.radioBackup;
+  const action = button(
+    restore
+      ? t("Restore layer 3", "恢复第三层")
+      : t("Set up layer 3", "设置第三层"),
+    () => {
+      openDialog(
+        restore
+          ? t("Restore the six keys on layer 3?", "恢复第三层六个键位？")
+          : t("Replace six keys on layer 3?", "替换第三层六个键位？"),
+        "<p>" +
+          t(
+            "Keep USB connected for 7 seconds. A failed check can leave a partial update. Layers 1 and 2 are untouched.",
+            "请保持 USB 连接约 7 秒。回读失败时可能只更新部分按键。第一、二层不变。",
+          ) +
+          "</p>",
+        [
+          button(t("Back", "返回"), radioSetup),
+          button(
+            restore ? t("Restore", "恢复") : t("Back up & write", "备份并写入"),
+            () => {
+              closeDialog();
+              $("setupbar").hidden = false;
+              send(restore ? "restoreRadio" : "bindRadio", { confirmed: true });
+              $("setup").disabled = $("device").disabled = true;
+              txt("hint", t("Keep USB connected…", "正在写入，请勿拔线…"));
+            },
+            "solid",
+          ),
+        ],
+        "restore",
+      );
+    },
+    restore ? "danger" : "solid",
+  );
+  action.disabled =
+    readOnly ||
+    !device.codes ||
+    (!restore &&
+      ![104, 105, 106, 107, 108, 109].every((k) => device.codes.includes(k)));
+  openDialog(
+    t("Wireless setup", "无线设置"),
+    "<p>" +
+      t(
+        "1. Connect USB to set up layer 3. This uses Ctrl + Shift + Alt + F6–F11. These shortcuts also reach other apps.",
+        "1. 接入 USB 设置第三层。组合键 Ctrl + Shift + Alt + F6–F11 也会传给前台应用。",
+      ) +
+      "</p><p>" +
+      t(
+        "2. Turn on the wireless switch. In Windows Bluetooth settings, pair MINI-KEYBOARD.",
+        "2. 打开无线开关，在 Windows 蓝牙设置中配对 MINI-KEYBOARD。",
+      ) +
+      "</p><p>" +
+      t(
+        "3. Unplug USB. Select layer 3 and press a key to verify. Lighting controls are disabled on Bluetooth.",
+        "3. 拔线后切到第三层，按键验证。蓝牙模式禁用灯光设置。",
+      ) +
+      "</p>",
+    [button(t("Back", "返回"), devices), action],
+    "radio",
+  );
 }
 function devices() {
   const btns = [
@@ -1207,41 +1464,61 @@ function devices() {
       send("read");
     }),
   ];
-  if (device.codes && device.backup)
-    btns.push(
-      button(t("Restore", "恢复原始键位"), () => confirmWrite(true), "danger"),
+  if (platform === "windows") {
+    btns.push(button(t("Wireless", "无线设置"), radioSetup));
+  }
+  if (device.codes && device.backup) {
+    const restore = button(
+      t("Restore keys", "恢复原始键位"),
+      () => confirmWrite(true),
+      "danger",
     );
-  if (device.codes && !device.backup)
+    restore.title = t("Removes F13–F18", "移除 F13–F18 映射");
+    btns.push(restore);
+  }
+  if (
+    device.codes &&
+    !device.backup &&
+    ![104, 105, 106, 107, 108, 109].every((k) => device.codes.includes(k))
+  )
     btns.push(
       button(t("Calibrate", "开始校准"), () => send("calibrate"), "solid"),
     );
-  openDialog(
-    "Mini 3 + 1",
-    "<p>USB · 514C:8850 · Kind 11 · " +
-      t("Layer 1", "第一层") +
-      '</p><p id="diagnostic"></p><p>' +
-      (device.backup
-        ? t(
-            "Restore changes key assignments only.",
-            "恢复原始键位只影响按键映射，不重置灯光。",
-          )
-        : t(
-            "Use six distinct letters to calibrate, or assign F13–F18 in the vendor tool.",
-            "校准需六个不同的字母，也可用官方工具设置 F13–F18。",
-          )) +
-      "</p>",
-    btns,
-    "device",
-  );
+  openDialog("Mini 3 + 1", '<p id="diagnostic"></p>', btns, "device");
   lightControls();
+  const guide = button(t("Key guide & test", "按键指南与检测"), padGuide);
+  guide.id = "padLink";
+  guide.prepend(glyph("key"));
+  $("diagnostic").after(guide);
+  orientationPicker();
+  deviceSummary();
+}
+function deviceSummary() {
+  $("diagnostic").title = bluetooth
+    ? "MINI-KEYBOARD"
+    : "USB · 514C:8850 · Kind 11";
+  if (!device.codes && bluetooth) {
+    txt(
+      "diagnostic",
+      t(
+        "Bluetooth · Layer 3 · Lighting disabled",
+        "蓝牙已连接 · 使用第三层 · 灯光已禁用",
+      ),
+    );
+    return;
+  }
   txt(
     "diagnostic",
     message(device.error) ||
       (!device.codes
-        ? t("Connect the pad by USB.", "请用 USB 连接设备")
-        : device.backup
-          ? t("Original mapping backed up locally.", "已有原始备份。")
-          : t("Read 25 slots from the pad.", "已读取第一层 25 个槽位。")),
+        ? t("Connect via USB", "请连接 USB")
+        : [
+            "USB",
+            layerLabel(),
+            device.backup ? t("Keys backed up", "键位已备份") : null,
+          ]
+            .filter(Boolean)
+            .join("  ·  ")),
   );
 }
 $("device").onclick = devices;
@@ -1278,7 +1555,7 @@ function learn(codes) {
           n +
           "    " +
           (codes[i]
-            ? String.fromCharCode(codes[i] + 61) + " → F" + (13 + i)
+            ? String.fromCharCode(codes[i] + 61) + " → F" + (13 + positionOf(i))
             : "·"),
       )
       .join("\n"),
@@ -1287,7 +1564,10 @@ function learn(codes) {
 function confirmWrite(restore) {
   openDialog(
     restore
-      ? t("Restore six original keys?", "恢复原始六个键位？")
+      ? t(
+          "Remove F13–F18 and restore original keys?",
+          "移除 F13–F18 并恢复原始键位？",
+        )
       : t("Back up and write F13–F18?", "备份并写入 F13–F18？"),
     "<p>" +
       t(
@@ -1317,8 +1597,19 @@ function confirmWrite(restore) {
   );
 }
 window.receive = async (m) => {
+  if (m.bluetooth !== undefined) {
+    bluetooth = m.bluetooth;
+    if (config && !m.config) {
+      status();
+      live();
+      if (dialogMode === "device") devices();
+      if (dialogMode === "padGuide") resetGuide();
+      if (dialogMode === "lights") updateLightControls();
+    }
+  }
   if (m.config) {
     config = m.config;
+    orientation();
     if (!started && m.selection) {
       pi = m.selection[0];
       ki = Math.min(5, m.selection[1]);
@@ -1376,9 +1667,18 @@ window.receive = async (m) => {
           : t("Backlight off command sent", "已发送关灯指令"),
       );
   }
+  if (m.layers !== undefined && config) {
+    if (m.layers !== recentLayers && dialogMode === "padGuide") resetGuide();
+    recentLayers = m.layers;
+    status();
+    if (dialogMode === "padGuide") txt("padLayer", layerLabel());
+    if (dialogMode === "device") deviceSummary();
+  }
   if (m.device) {
     const wasConnected = !!device.codes;
     device = m.device;
+    if (!device.codes) recentLayers = 0;
+    if (dialogMode === "padGuide") resetGuide();
     status();
     live();
     if (device.reconnected) {
@@ -1395,11 +1695,12 @@ window.receive = async (m) => {
         txt(
           "activity",
           device.codes
-            ? t("Reconnected", "已重新连接")
-            : t("Disconnected", "设备已断开"),
+            ? t("USB connected", "USB 已连接")
+            : t("USB disconnected", "USB 已断开"),
         );
     }
     if (dialogMode === "device") devices();
+    if (dialogMode === "radio") radioSetup();
     if (dialogMode === "lights") updateLightControls();
     $("setup").disabled = $("device").disabled = false;
     if (device.changed) {
@@ -1430,6 +1731,12 @@ window.receive = async (m) => {
       devices();
       if (!$("turnOn").disabled || !$("turnOff").disabled)
         throw Error("Lighting enabled in self-test");
+      padGuide();
+      showSignal(105, true);
+      showSignal(105, false);
+      if (!$("testKeys").children[1].classList.contains("received"))
+        throw Error("Pad diagnostics");
+      closeDialog();
       editLights();
       if (!$("applyRGB").disabled || $("zones").children.length !== 3)
         throw Error("Invalid RGB controls");
@@ -1534,11 +1841,18 @@ window.receive = async (m) => {
     } else live();
     if (dialogMode === "rules") recentOptions();
   }
+  if (m.signal !== undefined && dialogMode === "padGuide")
+    showSignal(m.signal, m.down);
   if (m.hit !== undefined) {
     const el = $("list").children[m.hit];
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 300);
-    txt("activity", controls[m.hit] + " · F" + (13 + m.hit));
+    txt(
+      "activity",
+      controls[m.hit] +
+        " · F" +
+        ((recentLayers === 4 ? 6 : 13) + positionOf(m.hit)),
+    );
   }
   if (m.notice) notice(m.notice);
   if (m.activity)

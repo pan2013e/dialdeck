@@ -46,6 +46,8 @@ function paintLights() {
   $("zoneHex").value = colorText(current.color);
   $("zoneHex").setAttribute("aria-invalid", "false");
   $("zoneLevel").value = current.brightness;
+  $("zoneLevel").style.setProperty("--amount", current.brightness + "%");
+  $("zoneLevel").style.setProperty("--led", colorText(current.color));
   txt("percent", current.brightness + "%");
   for (const dot of $("swatches").children)
     dot.setAttribute(
@@ -54,40 +56,97 @@ function paintLights() {
     );
   updateLightControls();
 }
-function editLights() {
-  draftLights = structuredClone(palette);
+function appLights() {
+  if (wirelessOnly()) return devices();
+  openDialog(
+    t("App lighting", "应用灯光"),
+    '<div id="sceneList"></div><p id="sceneHint"></p>',
+    [button(t("Back", "返回"), devices)],
+    "scenes",
+  );
+  const profiles = config.profiles.slice(1);
+  profiles.forEach((p, i) => {
+    const el = button("", () => editLights(i + 1));
+    const text = document.createElement("strong");
+    text.textContent = name(p.name);
+    const status = document.createElement("small");
+    status.textContent = p.disabled
+      ? t("Using Everyday", "使用日常")
+      : p.scene?.enabled
+        ? t("On entry", "切入时应用")
+        : t("Off", "未启用");
+    el.append(text);
+    if (p.scene)
+      for (const z of p.scene.palette) {
+        const dot = document.createElement("i");
+        dot.style.background = z.enabled
+          ? colorText(z.color.map((c) => Math.round((c * z.brightness) / 100)))
+          : "#333";
+        el.append(dot);
+      }
+    el.append(status, glyph("palette"));
+    $("sceneList").append(el);
+  });
+  txt(
+    "sceneHint",
+    profiles.length
+      ? t("Everyday leaves the last colors in place.", "切回日常时保留灯光。")
+      : t("Add an app first.", "请先添加应用。"),
+  );
+}
+function editLights(index = 0) {
+  if (wirelessOnly()) return devices();
+  const target = index ? config.profiles[index] : null;
+  draftLights = structuredClone(target?.scene?.palette ?? palette);
   zone = 0;
   const apply = button(
-    t("Apply", "应用"),
-    () => requestLight(true, draftLights),
+    target ? t("Save", "保存") : t("Apply", "应用"),
+    () => {
+      if (!target) return requestLight(true, draftLights);
+      target.scene = {
+        enabled: $("onEntry").checked,
+        palette: structuredClone(draftLights),
+      };
+      changed();
+      appLights();
+    },
     "solid",
   );
   apply.id = "applyRGB";
   openDialog(
-    t("Key lighting", "按键灯光"),
+    target
+      ? t("Lighting · ", "灯光 · ") + name(target.name)
+      : t("Key lighting", "按键灯光"),
     '<div id="zones"></div><div class="row zoneHeading"><strong id="zoneName"></strong><label class="switch"><input type="checkbox" id="zoneEnabled"><span></span></label></div>' +
       '<div id="colorRow"><input type="color" id="zoneColor"><input id="zoneHex" maxlength="7" autocomplete="off" spellcheck="false"><button id="sameColor"></button></div>' +
       '<div id="swatches"></div><div class="levelRow"><label for="zoneLevel" id="levelLabel"></label><input type="range" id="zoneLevel" min="0" max="100" step="1"><output id="percent"></output></div>' +
       '<label class="linkLevels"><input id="linkLevels" type="checkbox"><span id="linkCaption"></span></label><div id="ledNote"></div>',
-    [button(t("Back", "返回"), devices), apply],
+    [button(t("Back", "返回"), target ? appLights : devices), apply],
     "lights",
   );
   const state = document.createElement("small");
   state.id = "lightState";
   state.role = "status";
   apply.before(state);
-  txt(
-    "linkCaption",
-    t("Adjust all brightness levels together", "同时调节全部亮度"),
-  );
+  if (target) {
+    const label = document.createElement("label");
+    label.className = "onEntry";
+    label.innerHTML = '<input type="checkbox" id="onEntry">';
+    label.append(t("Apply on entry", "切入时应用"));
+    state.replaceWith(label);
+    $("onEntry").checked = !!target.scene?.enabled;
+  }
+  txt("linkCaption", t("Link brightness", "联动亮度"));
   txt("levelLabel", t("Brightness", "亮度"));
   txt("sameColor", t("Match all", "同步到全部"));
   txt(
     "ledNote",
-    t(
-      "Layer 1 · USB indicator is separate. Changes can persist.",
-      "第一层 · 配色可能持久保存，不控制 USB 状态灯。",
-    ),
+    target
+      ? t(
+          "Experimental · Auto only · 1.2 s delay · 15 s cooldown",
+          "实验功能 · 仅限自动模式 · 延迟 1.2 秒 · 冷却 15 秒",
+        )
+      : t("Layer 1 · Colors may persist.", "第一层 · 配色可能长期保留"),
   );
   $("zoneEnabled").ariaLabel = t("Enable selected key", "当前按键开关");
   $("zoneColor").ariaLabel = t("Choose a color", "选择颜色");
@@ -154,7 +213,15 @@ let lastLight = null,
   readOnly = true;
 function updateLightControls() {
   clearTimeout(lightTimer);
-  if (!["device", "lights"].includes(dialogMode) || !$("lightState")) return;
+  if (!["device", "lights"].includes(dialogMode)) return;
+  if ($("onEntry")) {
+    $("applyRGB").disabled =
+      readOnly ||
+      wirelessOnly() ||
+      $("zoneHex").getAttribute("aria-invalid") === "true";
+    return;
+  }
+  if (!$("lightState")) return;
   const wait = Math.ceil((lightWaitUntil - performance.now()) / 1000);
   const blocked = readOnly || !device.codes || lightPending || wait > 0;
   for (const [id, mode] of [
@@ -170,7 +237,7 @@ function updateLightControls() {
     $("applyRGB").disabled =
       blocked || $("zoneHex").getAttribute("aria-invalid") === "true";
   }
-  let label = t("No command sent", "尚未发送指令");
+  let label = t("Not sent", "未发送");
   if (lastLight !== null)
     label =
       t("Last sent · ", "上次发送 · ") +
@@ -179,7 +246,10 @@ function updateLightControls() {
         : lastLight === 1
           ? t("On", "开灯")
           : t("Effect ", "灯效 ") + lastLight);
-  if (!device.codes) label = t("Offline", "未连接");
+  if (!device.codes)
+    label = bluetooth
+      ? t("USB required", "需接入 USB")
+      : t("Offline", "未连接");
   else if (readOnly) label = t("Preview only", "仅预览");
   else if (lightPending) label = t("Sending…", "发送中…");
   else if (wait > 0) {
@@ -221,16 +291,19 @@ function lightControls() {
     b.prepend(glyph(icon));
     box.querySelector(".lightButtons").append(b);
   }
-  const customize = button(t("Colors", "逐键调色"), editLights);
+  const customize = button(t("Colors", "逐键调色"), () => editLights());
   customize.id = "customRGB";
   customize.prepend(glyph("palette"));
-  box.querySelector(".lightButtons").append(customize);
+  const scenes = button(t("App lighting", "应用灯光"), appLights);
+  scenes.id = "appLights";
+  scenes.prepend(glyph("rules"));
+  box.querySelector(".lightButtons").append(customize, scenes);
+  customize.disabled = scenes.disabled = wirelessOnly();
   txt(
     "lightHint",
-    t(
-      "Layer 1 · On reuses the last palette. The USB indicator is separate.",
-      "第一层 · 开灯沿用上次配色。USB 指示灯独立。",
-    ),
+    wirelessOnly()
+      ? t("USB only", "仅限 USB")
+      : t("Layer 1 · On uses saved colors.", "仅第一层 · 开灯沿用上次配色"),
   );
   updateLightControls();
 }

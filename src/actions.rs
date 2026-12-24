@@ -18,6 +18,8 @@ pub struct Profile {
     pub disabled: bool,
     #[serde(default)]
     pub lighting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<crate::lighting::Scene>,
     #[serde(default)]
     pub port: Option<u16>,
     pub name: String,
@@ -37,6 +39,8 @@ pub struct Config {
     pub theme: Theme,
     #[serde(default)]
     pub software_rendering: bool,
+    #[serde(default)]
+    pub knob_left: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -60,6 +64,7 @@ pub fn catalog() -> Config {
     let create = |name: &str, app: &str, title: &str, keys: [(&str, &str); 6]| Profile {
         disabled: false,
         lighting: false,
+        scene: None,
         port: None,
         name: name.into(),
         app: app.into(),
@@ -93,6 +98,7 @@ pub fn catalog() -> Config {
         language: "system".into(),
         theme: Theme::System,
         software_rendering: false,
+        knob_left: false,
         paused: false,
         pinned: None,
         profiles: vec![
@@ -184,6 +190,10 @@ fn matches(s: &str, rule: &str) -> bool {
 }
 
 impl Config {
+    /// Profiles use positions from the viewer's left. A half turn preserves rotation sense.
+    pub fn position(&self, i: usize) -> usize {
+        if self.knob_left && i < 3 { 2 - i } else { i }
+    }
     pub fn select(&self, app: &str, title: &str) -> usize {
         if let Some(i) = self.pinned {
             return if self.profiles[i].disabled { 0 } else { i };
@@ -218,6 +228,10 @@ impl Config {
                 i != 0 || (!p.lighting && p.port.is_none() && !p.disabled),
                 "Default mapping must stay local with original lighting"
             );
+            if let Some(scene) = p.scene {
+                ensure!(i != 0, "Everyday cannot have a lighting scene");
+                scene.palette.validate()?;
+            }
             ensure!(p.port.is_none_or(|n| n >= 1024), "Port must be 1024–65535");
             for b in &p.bindings {
                 ensure!(
@@ -489,6 +503,18 @@ mod tests {
         old.as_object_mut().unwrap().remove("software_rendering");
         let legacy: Config = serde_json::from_value(old.clone()).unwrap();
         assert!(!legacy.software_rendering);
+        assert!(!legacy.knob_left);
+        let mut flipped = legacy.clone();
+        flipped.knob_left = true;
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5].map(|i| flipped.position(i)),
+            [2, 1, 0, 3, 4, 5]
+        );
+        assert!(
+            !crate::transfer::export(&flipped)
+                .unwrap()
+                .contains("knob_left")
+        );
         let local = Config {
             software_rendering: true,
             ..legacy

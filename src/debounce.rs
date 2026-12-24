@@ -8,13 +8,17 @@ pub struct Debounce {
 }
 
 impl Debounce {
+    #[cfg(test)]
     pub fn accept(&mut self, i: usize, down: bool, at: Instant) -> bool {
+        self.accept_input(i, down, at, false)
+    }
+    pub fn accept_input(&mut self, i: usize, down: bool, at: Instant, bluetooth: bool) -> bool {
         if !down {
             self.held[i] = false;
             return false;
         }
         let rotating = matches!(i, 3 | 5);
-        if std::mem::replace(&mut self.held[i], true) && !rotating {
+        if std::mem::replace(&mut self.held[i], true) && (!rotating || bluetooth) {
             return false;
         }
         // Detents are pulses and some firmwares coalesce their key-up reports.
@@ -30,6 +34,18 @@ impl Debounce {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn radio_repeat_needs_release_even_for_a_dial() {
+        let mut gate = Debounce::default();
+        let t = Instant::now();
+        for i in 0..6 {
+            assert!(gate.accept_input(i, true, t, true));
+            assert!(!gate.accept_input(i, true, t + Duration::from_secs(1), true));
+            assert!(!gate.accept_input(i, false, t + Duration::from_secs(2), true));
+            assert!(gate.accept_input(i, true, t + Duration::from_secs(3), true));
+        }
+    }
 
     #[test]
     fn first_edge_is_immediate_and_buttons_are_independent() {

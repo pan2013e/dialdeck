@@ -18,11 +18,13 @@ fn matches_pad(d: &hidapi::DeviceInfo) -> bool {
 pub fn watch(
     wake: std::sync::mpsc::Receiver<()>,
     parked: &std::sync::atomic::AtomicBool,
-    notify: impl Fn() -> bool,
+    notify: impl Fn(Option<u64>) -> bool,
 ) {
     let mut api = HidApi::new().ok();
     let mut previous = None;
     let mut forced = false;
+    #[cfg(windows)]
+    let mut radio = 0;
     loop {
         if api.is_none() {
             api = HidApi::new().ok()
@@ -33,13 +35,21 @@ pub fn watch(
                 .and_then(|_| ctx.add_devices(0x514c, 0x8850))
                 .is_ok()
         {
+            #[cfg(windows)]
+            {
+                let next = crate::wireless::discover(ctx);
+                if radio != next && !notify(Some(next)) {
+                    break;
+                }
+                radio = next;
+            }
             let mut ids: Vec<_> = ctx
                 .device_list()
                 .filter(|d| matches_pad(d))
                 .map(|d| (d.path().to_owned(), d.serial_number().map(String::from)))
                 .collect();
             ids.sort();
-            if should_refresh(previous.as_ref(), &ids, forced) && !notify() {
+            if should_refresh(previous.as_ref(), &ids, forced) && !notify(None) {
                 break;
             }
             previous = Some(ids);
@@ -99,11 +109,15 @@ fn read(d: &HidDevice) -> Result<Vec<u8>> {
 }
 
 fn layer(d: &HidDevice) -> Result<Rows> {
-    send(d, &[3, 0xfa, 25, 0, 1])?;
+    read_layer(d, 1)
+}
+
+fn read_layer(d: &HidDevice, n: u8) -> Result<Rows> {
+    send(d, &[3, 0xfa, 25, 0, n])?;
     (1..=25)
         .map(|i| {
             let r = read(d)?;
-            ensure!(r[..4] == [3, 0xfa, i, 1], "第一层返回了意外槽位");
+            ensure!(r[..4] == [3, 0xfa, i, n], "Unexpected layer {n} slot");
             Ok(r)
         })
         .collect()
@@ -122,9 +136,110 @@ fn simple(r: &[u8]) -> Option<u8> {
     }
 }
 
-pub fn probe() -> Result<Vec<Option<u8>>> {
+/// Bit 0..2 identify compatible layers. No layer is reported on switch.
+#[derive(Default, Debug)]
+pub struct LayerMap {
+    pub codes: Vec<Option<u8>>,
+    pub masks: Vec<u8>,
+    pub letters: u32,
+}
+impl LayerMap {
+    fn from_codes(codes: Vec<Option<u8>>, others: Option<[Vec<Option<u8>>; 2]>) -> Self {
+        let mut map = Self {
+            codes,
+            masks: vec![0; 128],
+            letters: 0,
+        };
+        let Some([second, third]) = others else {
+            return map;
+        };
+        let mut slots = Vec::new();
+        for key in 104..=109 {
+            let mut iter = map
+                .codes
+                .iter()
+                .enumerate()
+                .filter(|(_, code)| **code == Some(key));
+            let Some((i, _)) = iter.next() else {
+                return map;
+            };
+            if iter.next().is_some() {
+                return map;
+            }
+            slots.push(i);
+        }
+        // Ignore phantom slots from the larger layout. A complex mapping
+        // cannot be identified by a single key, so prefer unknown.
+        for (layer, rows) in [&map.codes, &second, &third].iter().enumerate() {
+            for &slot in &slots {
+                let Some(Some(code)) = rows.get(slot) else {
+                    map.masks.fill(0);
+                    map.letters = 0;
+                    return map;
+                };
+                if let Some(m) = map.masks.get_mut(*code as usize) {
+                    *m |= 1 << layer;
+                }
+                if (4..=29).contains(code) {
+                    map.letters |= 1u32 << (*code - 4);
+                }
+            }
+        }
+        map
+    }
+    pub fn candidates(&self, k: u8) -> u8 {
+        self.masks.get(k as usize).copied().unwrap_or_default()
+    }
+}
+
+fn wireless_row(slot: u8, index: u8) -> Vec<u8> {
+    let mut row = vec![0; 65];
+    row[..21].copy_from_slice(&[
+        3,
+        250,
+        slot,
+        3,
+        1,
+        0,
+        4,
+        0,
+        0,
+        241,
+        0,
+        50,
+        242,
+        0,
+        50,
+        243,
+        0,
+        50,
+        63 + index,
+        0,
+        50,
+    ]);
+    row
+}
+
+fn probe_code(row: &[u8]) -> Option<u8> {
+    if row.len() == 65 && (63..=68).contains(&row[18]) && row == wireless_row(row[2], row[18] - 63)
+    {
+        return Some(row[18]);
+    }
+    simple(row)
+}
+
+pub fn probe() -> Result<LayerMap> {
     let (d, _) = connect()?;
-    Ok(layer(&d)?.iter().map(|r| simple(r)).collect())
+    let codes = |n| -> Result<Vec<Option<u8>>> {
+        Ok(read_layer(&d, n)?.iter().map(|r| probe_code(r)).collect())
+    };
+    let first = codes(1)?;
+    let others = if cfg!(windows) && (104..=109).all(|k| first.contains(&Some(k))) {
+        codes(2).and_then(|second| Ok([second, codes(3)?])).ok()
+    } else {
+        None
+    };
+    Ok(LayerMap::from_codes(first, others))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -212,6 +327,89 @@ fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
             s + 1
         );
         current = check;
+    }
+    Ok(())
+}
+
+fn plan_radio(rows: &Rows, backup: &Backup, restore: bool) -> Result<Rows> {
+    ensure!(
+        rows.len() == 25 && backup.rows.len() == 25,
+        "Incomplete layer 3"
+    );
+    let mut next = rows.clone();
+    for (i, &s) in backup.slots.iter().enumerate() {
+        ensure!(s < 25 && !backup.slots[..i].contains(&s), "Invalid slot");
+        let original = &backup.rows[s];
+        ensure!(
+            simple(original).is_some_and(|k| (4..=29).contains(&k))
+                && original[..4] == [3, 250, (s + 1) as u8, 3],
+            "Layer 3 must use simple letter keys"
+        );
+        let expected = wireless_row((s + 1) as u8, i as u8);
+        ensure!(
+            rows[s] == *original || (restore && rows[s] == expected),
+            "Layer 3 slot {} changed",
+            s + 1
+        );
+        next[s] = if restore { original.clone() } else { expected };
+    }
+    Ok(next)
+}
+
+pub fn change_radio(dir: &Path, restore: bool) -> Result<()> {
+    use std::io::Write;
+    ensure!(cfg!(windows), "Windows only");
+    let (d, serial) = connect()?;
+    ensure!(!serial.is_empty(), "Missing serial number");
+    let path = dir.join("wireless-layer.json");
+    let mut rows = read_layer(&d, 3)?;
+    let backup = if restore {
+        let b: Backup = serde_json::from_slice(&fs::read(&path)?)?;
+        ensure!(b.serial == serial, "Device does not match backup");
+        b
+    } else {
+        let first = layer(&d)?;
+        let mut slots = [0; 6];
+        for (i, slot) in slots.iter_mut().enumerate() {
+            let matches: Vec<_> = first
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| simple(r) == Some(104 + i as u8))
+                .collect();
+            ensure!(matches.len() == 1, "Set up layer 1 first");
+            *slot = matches[0].0;
+        }
+        Backup {
+            serial,
+            rows: rows.clone(),
+            slots,
+        }
+    };
+    let next = plan_radio(&rows, &backup, restore)?;
+    if !restore {
+        let bytes = serde_json::to_vec_pretty(&backup)?;
+        let mut file = fs::File::create_new(&path)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
+    for s in backup.slots {
+        if rows[s] == next[s] {
+            continue;
+        }
+        let mut report = next[s].clone();
+        report[1] = 0xfd;
+        send(&d, &report)?;
+        sleep(Duration::from_millis(40));
+        send(&d, &[3, 0xfd, 0xfe, 0xff])?;
+        sleep(Duration::from_millis(1000));
+        rows[s] = next[s].clone();
+        ensure!(
+            read_layer(&d, 3)? == rows,
+            "Layer 3 verification failed. Keep the backup."
+        );
+    }
+    if restore {
+        fs::rename(path, dir.join("last-wireless-restored.json"))?;
     }
     Ok(())
 }
@@ -318,6 +516,62 @@ mod tests {
         );
     }
 
+    #[test]
+    fn layer_evidence_only_uses_bound_slots_and_preserves_ambiguity() {
+        let first = vec![
+            Some(104),
+            Some(105),
+            Some(106),
+            Some(4),
+            Some(107),
+            Some(108),
+            Some(109),
+        ];
+        let factory = vec![
+            Some(4),
+            Some(5),
+            Some(6),
+            Some(7),
+            Some(19),
+            Some(20),
+            Some(21),
+        ];
+        let mut last = factory.clone();
+        last[1] = Some(110);
+        let map = LayerMap::from_codes(first.clone(), Some([factory.clone(), last]));
+        assert_eq!(map.candidates(104), 1);
+        assert_eq!(map.candidates(4), 6);
+        assert_eq!(map.candidates(5), 2);
+        assert_eq!(map.candidates(110), 4);
+        assert_eq!(map.candidates(7), 0);
+        assert_eq!(map.letters & 8, 0);
+        assert_eq!(LayerMap::from_codes(first, None).candidates(104), 0);
+    }
+    #[test]
+    fn third_layer_restore_is_scoped_and_rejects_conflicts() {
+        let rows: Rows = (1..=25)
+            .map(|s| {
+                let mut r = vec![0; 65];
+                r[..10].copy_from_slice(&[3, 250, s, 3, 1, 1, 1, 0, 0, s + 3]);
+                r
+            })
+            .collect();
+        let b = Backup {
+            rows: rows.clone(),
+            slots: [0, 1, 2, 15, 16, 17],
+            serial: "test".into(),
+        };
+        let mut next = plan_radio(&rows, &b, false).unwrap();
+        for (i, s) in b.slots.iter().enumerate() {
+            assert_eq!(probe_code(&next[*s]), Some(63 + i as u8));
+            assert_eq!(next[*s][3], 3);
+        }
+        assert_eq!(next[7], rows[7]);
+        next[0] = rows[0].clone();
+        assert_eq!(plan_radio(&next, &b, true).unwrap(), rows);
+        next[1][18] = 4;
+        assert!(plan_radio(&next, &b, true).is_err());
+    }
     #[test]
     fn refresh_on_attach_detach_and_fast_replug() {
         let empty = Vec::<u8>::new();
