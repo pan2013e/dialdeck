@@ -249,18 +249,79 @@ pub fn change(dir: &Path, calibration: Option<[u8; 6]>) -> Result<()> {
     }
 }
 
-/// Kind 11 only. The caller enforces explicit per-app permission and rate limiting.
-/// Protocol reference: WonKey internal/ch57/actions.go (K884xFD).
-pub fn set_effect(mode: u8) -> Result<()> {
+/// Zero-based layer 0 only. Kind 11 uses FE B0 for lights and FD FE FF
+/// to commit. See WonKey internal/ch57/actions.go and ch57x-keyboard-tool PR 175.
+/// Mode 1 needs nonzero RGB data on variants with per-key lighting.
+fn effect_report(mode: u8) -> Result<[u8; 65]> {
     ensure!(mode <= 5, "Unsupported LED mode");
+    let mut report = [0; 65];
+    report[..5].copy_from_slice(&[3, 0xfe, 0xb0, 0, mode]);
+    if mode == 1 {
+        // A soft warm white for the base and the three physical keys.
+        for rgb in report[5..17].as_chunks_mut::<3>().0 {
+            rgb.copy_from_slice(&[128, 112, 88]);
+        }
+    }
+    Ok(report)
+}
+
+/// The device cannot reliably report the current light state. Success means
+/// both USB reports were sent; it does not establish the visible effect.
+pub fn set_effect(mode: u8) -> Result<()> {
+    let report = effect_report(mode)?;
     let (d, _) = connect()?;
-    send(&d, &[3, 0xfe, 0xb0, 0, mode])?;
+    write_effect(&report, |buf| send(&d, buf))
+}
+
+fn write_effect(report: &[u8; 65], mut write: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
+    write(report)?;
     sleep(Duration::from_millis(40));
-    send(&d, &[3, 0xfd, 0xfe, 0xff])
+    write(&[3, 0xfd, 0xfe, 0xff])
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lights_target_only_the_first_layer() {
+        for mode in [0, 1] {
+            let report = effect_report(mode).unwrap();
+            let mut sent = vec![];
+            write_effect(&report, |b| {
+                sent.push(b.to_vec());
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(sent.len(), 2);
+            assert_eq!(sent[0].len(), 65);
+            assert_eq!(&sent[0][..5], &[3, 0xfe, 0xb0, 0, mode]);
+            assert!(sent[0][5..17].iter().all(|v| (*v == 0) == (mode == 0)));
+            assert!(sent[0][17..].iter().all(|v| *v == 0));
+            assert_eq!(sent[1], [3, 0xfd, 0xfe, 0xff]);
+        }
+        assert!(effect_report(6).is_err());
+    }
+
+    #[test]
+    fn failed_light_write_does_not_commit() {
+        let mut calls = 0;
+        let report = effect_report(1).unwrap();
+        assert!(
+            write_effect(&report, |_| {
+                calls += 1;
+                anyhow::bail!("offline")
+            })
+            .is_err()
+        );
+        assert_eq!(calls, 1);
+        assert!(
+            write_effect(&report, |b| {
+                ensure!(b.len() == 65, "commit failed");
+                Ok(())
+            })
+            .is_err()
+        );
+    }
+
     #[test]
     fn refresh_on_attach_detach_and_fast_replug() {
         let empty = Vec::<u8>::new();

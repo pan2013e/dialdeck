@@ -91,9 +91,9 @@ deck.http("focus", { input: ctx.input })
 
 ### Lighting · 灯光
 
-Leave permission unchecked to keep device-managed lighting. The only path to lighting is an explicit call from an authorized, matching non-default profile. A profile change never sends a restore command. Mode meanings vary by firmware. The mode may remain active and mask battery or connectivity indications. There is a five-second cooldown. Raw color writes and automatic restoration are unavailable. The mode command has not been verified on this physical model.
+The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests a warm white backlight. Other modes depend on firmware. Manual and scripted writes share a five-second cooldown. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. These commands have not been optically verified on this unit.
 
-默认关闭。只有匹配的非日常配置、已授予灯光权限并且脚本显式调用时才会发送指令。间隔至少五秒。不同固件的模式含义不同，效果可能保持并覆盖电量、连接提示。切回日常时不会写入任何“恢复”指令。当前不提供逐灯 RGB 写入，未在实机上测试灯效。为保留原始指示灯，建议始终关闭。
+设备面板可手动开关。脚本调用仍要求命中非日常配置并明确授权。模式 0 请求关灯，模式 1 请求暖白常亮，其余模式依赖固件。手动操作和脚本共用 5 秒间隔。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。此型号的实际亮灭效果尚未验证。
 
 ```js
 // Optional only · 仅在接受上述影响时使用

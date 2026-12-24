@@ -3,7 +3,7 @@ param([string]$Destination)
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v024' }
+    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v025' }
     cargo build --release --locked
     if ($LASTEXITCODE) {throw 'Build failed'}
     $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-gnu | ConvertFrom-Json

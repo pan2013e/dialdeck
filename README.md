@@ -96,7 +96,15 @@ Get-Content result.json
 
 Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, firmware kind 11. Other devices can share these IDs. Calibration requires six distinct letters mapping uniquely to layer 1. Confirm the mapping before writing. **Hardware writes and restore are experimental.** DialDeck saves an original snapshot with device serial, writes six slots individually and checks each response. Keep USB connected. A mismatch stops the process, possibly after partial changes. Use Device setup → Restore on the original device. A conflicting third-party mapping may prevent recovery. Keep the original backup. Never share it as a profile.
 
-No lighting writes occur on launch, detection, preview, application switch, exit or Everyday actions. Only a matching non-default profile with explicit permission and a script calling `deck.led` can change lighting. Effects may persist over connection or battery indicators. Disabling permission prevents further writes and does not restore the former effect.
+### Backlight
+
+Click **Mini 3 + 1 → Key backlight** to send **Turn on** (warm white, mode 1) or **Turn off** (mode 0). Both target layer 1 over USB. The UI shows the last command sent, not a reported hardware state. Allow five seconds between changes. This experimental command may persist and mask connection and battery indicators. The restore button only restores key assignments.
+
+![First-layer backlight controls](docs/screenshots/en-light.webp)
+
+No lighting writes occur on launch, detection, preview, switching apps, exit or Everyday actions. Script-based lighting still requires explicit per-app permission. Disabling permission prevents further script writes and does not restore the previous effect. No reliable lighting readback or factory reset is available on this model.
+
+Protocol references for related hardware: [WonKey mode framing](https://github.com/wimpysworld/WonKey/blob/main/internal/ch57/actions.go) and [K8850 RGB reports](https://github.com/kriomant/ch57x-keyboard-tool/pull/175). The visible effect on this three-key variant is unverified.
 
 Windows uses Raw Input to filter for this pad. F13–F18 can also reach other apps. macOS and Linux X11 use global shortcuts from any keyboard. macOS may require Accessibility, Input Monitoring and window metadata permissions. Linux requires access to the device's hidraw node and a file portal for dialogs. Native Wayland is unsupported. The desktop shortcuts do not read agent conversations or approve requests.
 
@@ -126,6 +134,12 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 **设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
 
 **硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
+
+**按键背光**　点击左上角的「Mini 3 + 1」，选择「开灯」或「关灯」。开灯请求暖白色常亮，关灯请求熄灭，均只针对第一层。命令间隔 5 秒。界面显示上次发送的命令，无法读取实际亮灭状态。切换应用、重连和启动均不会自动写灯。脚本灯效仍需单独授权。
+
+![设备设置里的开灯和关灯按钮](docs/screenshots/zh-light.webp)
+
+灯效可能持久化，可能遮盖连接和电量提示。需要保留这些提示时，请保持原样。「恢复原始键位」不恢复灯光。此型号暂未实测亮灭效果，也没有可靠的原厂灯效恢复指令。
 
 **检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。有效编辑会自动保存，切到目标应用即可触发。快捷键或脚本无效时，仍执行上一次有效配置。关闭窗口后可驻留托盘。若无反应，请检查当前层、F13–F18 输出、是否暂停和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
 

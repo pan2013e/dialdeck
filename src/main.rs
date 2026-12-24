@@ -38,6 +38,7 @@ enum EventMsg {
     #[cfg(not(windows))]
     Key(u8, bool, Instant),
     Device(Value),
+    Light(Result<u8, String>),
     Refresh,
     Show,
     Exit,
@@ -101,6 +102,9 @@ fn chinese(pref: &str) -> bool {
 
 struct App {
     last_light: Option<Instant>,
+    light_mode: Option<u8>,
+    light_pending: bool,
+    device_ready: bool,
     last_hook: Option<Instant>,
     recent: Vec<String>,
     dir: PathBuf,
@@ -134,9 +138,53 @@ impl App {
                 "platform": std::env::consts::OS,
                 "lastMatch":self.last_match,
                 "selection":self.selection,
+                "lighting":self.light_status(),
+                "demo":self.demo,
                 "smoke": self.smoke
             }),
         )
+    }
+
+    fn light_status(&self) -> Value {
+        let wait_ms = self.last_light.map_or(0, |at| {
+            Duration::from_secs(5)
+                .saturating_sub(at.elapsed())
+                .as_millis()
+        });
+        json!({"mode": self.light_mode, "wait": wait_ms})
+    }
+
+    fn reserve_light(&mut self) -> Result<()> {
+        ensure!(!self.smoke && !self.demo, "只读自检");
+        ensure!(!self.busy, "设备忙，请稍候");
+        ensure!(
+            self.last_light
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(5)),
+            "LED cooldown: 5 s"
+        );
+        self.last_light = Some(Instant::now());
+        Ok(())
+    }
+
+    fn manual_light(&mut self, req: &Value) -> Result<()> {
+        ensure!(
+            self.visible && self.device_ready && !self.cal.load(Ordering::Relaxed),
+            "未检测到 514C:8850，请用 USB 连接"
+        );
+        let enabled = req["enabled"].as_bool().context("Expected on/off")?;
+        self.reserve_light()?;
+        self.busy = true;
+        // No binding transaction is in progress. Keep input processing active.
+        self.light_pending = true;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let mode = u8::from(enabled);
+            let result = device::set_effect(mode)
+                .map(|()| mode)
+                .map_err(|e| format!("{e:#}"));
+            let _ = proxy.send_event(EventMsg::Light(result));
+        });
+        Ok(())
     }
 
     fn hardware(&mut self, cmd: &str) -> Result<()> {
@@ -201,6 +249,14 @@ impl App {
                 }
             }
             "read" => self.hardware("read")?,
+            "backlight" => {
+                if let Err(e) = self.manual_light(&req) {
+                    emit(
+                        web,
+                        json!({"lighting":self.light_status(),"lightError":format!("{e:#}")}),
+                    );
+                }
+            }
             "welcomed" => {
                 if !self.smoke {
                     fs::write(self.dir.join("welcomed"), [])?;
@@ -414,7 +470,7 @@ impl App {
     }
 
     fn key(&mut self, web: &Option<WebView>, k: u8, down: bool, at: Instant) -> Result<()> {
-        if self.smoke || self.demo || (self.busy && !self.reading) {
+        if self.smoke || self.demo || (self.busy && !self.reading && !self.light_pending) {
             return Ok(());
         }
         if self.cal.load(Ordering::Relaxed) && self.visible {
@@ -448,14 +504,17 @@ impl App {
         );
         actions::authorize(p, n, &app, &title, &plan)?;
         if let Some(mode) = plan.led {
-            ensure!(
-                self.last_light
-                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5)),
-                "LED cooldown: 5 s"
-            );
-            self.last_light = Some(Instant::now());
-            device::set_effect(mode)?;
+            self.reserve_light()?;
+            self.light_mode = None;
+            let result = device::set_effect(mode);
+            if result.is_ok() {
+                self.light_mode = Some(mode)
+            }
+            emit(web, json!({"lighting":self.light_status()}));
+            result?;
         }
+        let p = &self.config.profiles[n];
+        let b = &p.bindings[i];
         if let (Some(event), Some(port)) = (&plan.http, p.port) {
             ensure!(
                 self.last_hook
@@ -650,6 +709,9 @@ fn main() -> Result<()> {
     })));
     let mut app = App {
         last_light: None,
+        light_mode: None,
+        light_pending: false,
+        device_ready: false,
         last_hook: None,
         recent: vec![],
         dir,
@@ -740,9 +802,30 @@ fn main() -> Result<()> {
                         report(e)
                     }
                 }
-                EventMsg::Device(data) => {
+                EventMsg::Light(result) => {
+                    app.busy = false;
+                    app.light_pending = false;
+                    app.light_mode = result.as_ref().ok().copied();
+                    emit(
+                        &web,
+                        json!({
+                            "lighting": app.light_status(),
+                            "lightError": result.err(),
+                            "manualLight": true
+                        }),
+                    );
+                    if std::mem::take(&mut app.refresh_pending) {
+                        let _ = app.proxy.send_event(EventMsg::Refresh);
+                    }
+                }
+                EventMsg::Device(mut data) => {
                     app.busy = false;
                     app.reading = false;
+                    app.device_ready = data["device"]["codes"].is_array();
+                    if !app.device_ready || data["device"]["reconnected"] == true {
+                        app.light_mode = None;
+                    }
+                    data["lighting"] = app.light_status();
                     emit(&web, data);
                     if std::mem::take(&mut app.refresh_pending) {
                         let _ = app.proxy.send_event(EventMsg::Refresh);
