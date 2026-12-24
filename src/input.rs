@@ -11,7 +11,7 @@ mod win {
         let d = RAWINPUTDEVICE {
             usUsagePage: 1,
             usUsage: 6,
-            dwFlags: RIDEV_INPUTSINK,
+            dwFlags: RIDEV_INPUTSINK | RIDEV_DEVNOTIFY,
             hwndTarget: w.hwnd() as _,
         };
         // The HWND belongs to our event loop and outlives this registration.
@@ -92,6 +92,7 @@ pub fn register(
             let _ = proxy.send_event(super::EventMsg::Key(
                 104 + i as u8,
                 ev.state == HotKeyState::Pressed,
+                std::time::Instant::now(),
             ));
         }
     }));

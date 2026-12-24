@@ -1,6 +1,9 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod actions;
+mod debounce;
 mod device;
+mod foreground;
+use foreground::active as get_active;
 mod hook;
 mod input;
 mod transfer;
@@ -31,8 +34,10 @@ use wry::{WebView, WebViewBuilder};
 #[derive(Debug)]
 enum EventMsg {
     Ipc(String),
-    Key(u8, bool),
+    #[cfg(not(windows))]
+    Key(u8, bool, Instant),
     Device(Value),
+    Refresh,
     Show,
     Exit,
     Pause,
@@ -60,12 +65,6 @@ fn save(dir: &Path, cfg: &Config) -> Result<()> {
     fs::write(&tmp, serde_json::to_vec_pretty(cfg)?)?;
     fs::rename(tmp, dir.join("profiles.json"))?;
     Ok(())
-}
-
-fn get_active() -> Option<(String, String, bool)> {
-    let w = active_win_pos_rs::get_active_window().ok()?;
-    let app = actions::canonical(&w.process_path.to_string_lossy(), &w.app_name);
-    Some((app, w.title, w.process_id == std::process::id() as u64))
 }
 
 fn icon() -> Vec<u8> {
@@ -104,9 +103,11 @@ struct App {
     config: Config,
     states: Vec<Value>,
     busy: bool,
+    refresh_pending: bool,
+    reading: bool,
     cal: Arc<AtomicBool>,
     codes: Vec<u8>,
-    held: [bool; 6],
+    gate: debounce::Debounce,
     last: Option<(String, usize)>,
     proxy: EventLoopProxy<EventMsg>,
     smoke: bool,
@@ -146,13 +147,19 @@ impl App {
         ensure!(!(self.smoke || self.demo) || job.is_none(), "只读自检");
         self.cal.store(false, Ordering::Relaxed);
         self.codes.clear();
-        self.held.fill(false);
+        self.gate = Default::default();
+        self.reading = job.is_none();
         self.busy = true;
         let proxy = self.proxy.clone();
         let dir = self.dir.clone();
+        let reconnect = cmd == "refresh";
         std::thread::spawn(move || {
             let change = job.map(|c| device::change(&dir, c));
-            let read = device::probe();
+            let mut read = device::probe();
+            if read.is_err() && job.is_none() && reconnect {
+                std::thread::sleep(Duration::from_millis(320));
+                read = device::probe();
+            }
             let error = match change {
                 Some(Err(e)) => Some(format!("{e:#}")),
                 _ => read.as_ref().err().map(|e| format!("{e:#}")),
@@ -161,7 +168,8 @@ impl App {
                 "codes": read.ok(),
                 "backup": dir.join("original.json").is_file(),
                 "error": error,
-                "changed": job.is_some()
+                "changed": job.is_some(),
+                "reconnected": reconnect
             });
             let _ = proxy.send_event(EventMsg::Device(json!({"device": device})));
         });
@@ -178,6 +186,7 @@ impl App {
         let req: Value = serde_json::from_str(cmd)?;
         match req["op"].as_str().unwrap_or_default() {
             "ready" => {
+                self.last = None;
                 self.config(web);
                 self.hardware("read")?;
             }
@@ -219,6 +228,27 @@ impl App {
                 ensure!(self.visible && req["confirmed"] == true, "需要确认");
                 self.hardware(req["op"].as_str().unwrap())?;
             }
+            "edit" if self.visible && get_active().is_some_and(|a| a.2) => {
+                let chord = match req["action"].as_str() {
+                    Some("undo") => "Mod+Z",
+                    Some("redo") => "Mod+Shift+Z",
+                    Some("cut") => "Mod+X",
+                    Some("copy") => "Mod+C",
+                    Some("paste") => "Mod+V",
+                    Some("all") => "Mod+A",
+                    _ => return Ok(()),
+                };
+                actions::execute(&actions::Plan {
+                    steps: vec![actions::Step::Key(chord.into())],
+                    note: String::new(),
+                    state: json!({}),
+                    led: None,
+                    http: None,
+                })?;
+            }
+            "show" => {
+                self.proxy.send_event(EventMsg::Show).ok();
+            }
             "pause" => {
                 self.proxy.send_event(EventMsg::Pause).ok();
             }
@@ -257,24 +287,34 @@ impl App {
                 }
             }
             "save" => {
-                let cfg: Config = serde_json::from_value(req["config"].clone())?;
-                if !self.smoke {
-                    cfg.validate()?;
-                    let path = self.dir.join("profiles.json");
-                    if path.exists() {
-                        fs::copy(&path, self.dir.join("previous.json"))?;
+                let rev = &req["revision"];
+                let result = (|| -> Result<Config> {
+                    let mut cfg: Config = serde_json::from_value(req["config"].clone())?;
+                    // Tray and locale changes can arrive while the editor is debouncing.
+                    cfg.paused = self.config.paused;
+                    cfg.language = self.config.language.clone();
+                    if self.smoke {
+                        cfg.validate()?;
+                    } else {
+                        let path = self.dir.join("profiles.json");
+                        if path.exists() {
+                            fs::copy(&path, self.dir.join("previous.json"))?;
+                        }
+                        save(&self.dir, &cfg)?;
                     }
-                    save(&self.dir, &cfg)?
-                } else {
-                    cfg.validate()?
+                    Ok(cfg)
+                })();
+                match result {
+                    Ok(cfg) => {
+                        self.states = vec![json!({}); cfg.profiles.len()];
+                        self.config = cfg;
+                        self.last = None;
+                        // Acknowledge without replacing the editor (caret, history and newer changes).
+                        emit(web, json!({"saved":rev}));
+                    }
+                    Err(e) => emit(web, json!({"saveError":format!("{e:#}"),"revision":rev})),
                 }
-                self.states = vec![json!({}); cfg.profiles.len()];
-                self.config = cfg;
-                self.last = None;
-                self.config(web);
-                info(web, "已保存，配置即时生效");
             }
-
             "test" => {
                 let b: Binding = serde_json::from_value(req["binding"].clone())?;
                 let idx = req["index"].as_u64().context("动作无效")? as usize;
@@ -291,7 +331,7 @@ impl App {
                 self.hide(window);
             }
             "quit" => {
-                ensure!(!self.busy, "请等待设备操作结束");
+                ensure!(!self.busy || self.reading, "请等待设备操作结束");
                 *flow = ControlFlow::Exit;
             }
             "smoke" if self.smoke => {
@@ -322,8 +362,8 @@ impl App {
         emit(web, json!({"learn":self.codes}));
     }
 
-    fn key(&mut self, web: &WebView, k: u8, down: bool) -> Result<()> {
-        if self.smoke || self.demo || self.busy {
+    fn key(&mut self, web: &WebView, k: u8, down: bool, at: Instant) -> Result<()> {
+        if self.smoke || self.demo || (self.busy && !self.reading) {
             return Ok(());
         }
         if self.cal.load(Ordering::Relaxed) && self.visible {
@@ -336,13 +376,14 @@ impl App {
             return Ok(());
         }
         let i = (k - 104) as usize;
-        let was = std::mem::replace(&mut self.held[i], down);
-        if !down || was {
+        if !self.gate.accept(i, down, at) {
             return Ok(());
         }
         let (app, title, own) = get_active().context("无法识别前台窗口")?;
-        emit(web, json!({"hit":i}));
         if own || self.config.paused {
+            if self.visible {
+                emit(web, json!({"hit":i}));
+            }
             return Ok(());
         }
         let n = self.config.select(&app, &title);
@@ -381,10 +422,17 @@ impl App {
         }
         actions::execute(&plan)?;
         self.states[n] = plan.state;
-        emit(
-            web,
-            json!({"activity": format!("{} · {}  {}", p.name, b.label, plan.note)}),
-        );
+        if self.visible {
+            emit(
+                web,
+                json!({
+                    "hit": i,
+                    "active":n,
+                    "app":app,
+                    "activity":format!("{} · {}  {}", p.name, b.label, plan.note)
+                }),
+            );
+        }
         Ok(())
     }
 }
@@ -446,16 +494,23 @@ fn main() -> Result<()> {
         actions::defaults()
     };
     let cal = Arc::new(AtomicBool::new(false));
+    let (wake, changes) = std::sync::mpsc::sync_channel(1);
     let mut builder = EventLoopBuilder::<EventMsg>::with_user_event();
     #[cfg(windows)]
     let rx = {
         use tao::platform::windows::EventLoopBuilderExtWindows;
         let flag = cal.clone();
         let (tx, rx) = std::sync::mpsc::channel();
+        let signal = wake.clone();
         builder.with_msg_hook(move |ptr| {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_INPUT_DEVICE_CHANGE};
+            // SAFETY: the hook receives a valid borrowed MSG during dispatch.
+            if unsafe { (*ptr.cast::<MSG>()).message } == WM_INPUT_DEVICE_CHANGE {
+                let _ = signal.try_send(());
+            }
             // SAFETY: callback receives the current MSG from the native Windows loop.
             if let Some(ev) = unsafe { input::decode(ptr, flag.load(Ordering::Relaxed)) } {
-                let _ = tx.send(ev);
+                let _ = tx.send((ev, Instant::now()));
             }
             false
         });
@@ -486,14 +541,22 @@ fn main() -> Result<()> {
         .replace("/*EDITOR*/", include_str!("../ui/editor.bundle.js"))
         .replace("/*LIBRARY*/", include_str!("../ui/library.js"))
         .replace("/*ICONS*/", include_str!("../ui/icons.js"))
-        .replace("/*LOGIC*/", include_str!("../ui/app.js"));
+        .replace("/*LOGIC*/", include_str!("../ui/app.js"))
+        .replace("/*MENUS*/", include_str!("../ui/menus.js"));
     let wv = WebViewBuilder::new_with_web_context(&mut context)
+        .with_devtools(false)
         .with_html(html)
         .with_navigation_handler(|u| u == "about:blank" || u.starts_with("data:text/html"))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_ipc_handler(move |req| {
             let _ = sender.send_event(EventMsg::Ipc(req.body().clone()));
         });
+    #[cfg(windows)]
+    let wv = {
+        use wry::WebViewBuilderExtWindows;
+        wv.with_default_context_menus(false)
+            .with_browser_accelerator_keys(false)
+    };
     #[cfg(target_os = "linux")]
     let web = {
         use tao::platform::unix::WindowExtUnix;
@@ -570,19 +633,27 @@ fn main() -> Result<()> {
         states: vec![json!({}); config.profiles.len()],
         config,
         busy: false,
+        refresh_pending: false,
+        reading: false,
         cal,
         codes: vec![],
-        held: [false; 6],
+        gate: Default::default(),
         last: None,
         proxy,
         smoke,
         demo,
         visible: !smoke,
     };
+    if !smoke {
+        let sender = app.proxy.clone();
+        std::thread::spawn(move || {
+            device::watch(changes, || sender.send_event(EventMsg::Refresh).is_ok())
+        });
+    }
     let mut tick = Instant::now();
     let start = tick;
     event_loop.run(move |event, _, flow| {
-        let _keep = (&lock, &context, &tray);
+        let _keep = (&lock, &context, &tray, &wake);
         #[cfg(not(windows))]
         let _ = &_hotkeys;
         *flow = ControlFlow::WaitUntil(tick);
@@ -595,8 +666,8 @@ fn main() -> Result<()> {
                 if tray.is_some() {
                     app.hide(&window);
                     emit(&web, json!({"hidden":true}))
-                } else if !app.busy {
-                    *flow = ControlFlow::Exit
+                } else if !app.busy || app.reading {
+                    emit(&web, json!({"exitRequested":true}));
                 }
             }
             Event::UserEvent(msg) => match msg {
@@ -625,24 +696,37 @@ fn main() -> Result<()> {
                         info(&web, &std::mem::take(&mut warning))
                     }
                 }
+                EventMsg::Refresh => {
+                    if app.busy {
+                        app.refresh_pending = true;
+                    } else if let Err(e) = app.hardware("refresh") {
+                        report(e)
+                    }
+                }
                 EventMsg::Device(data) => {
                     app.busy = false;
+                    app.reading = false;
                     emit(&web, data);
+                    if std::mem::take(&mut app.refresh_pending) {
+                        let _ = app.proxy.send_event(EventMsg::Refresh);
+                    }
                 }
-                EventMsg::Key(k, down) => {
-                    if let Err(e) = app.key(&web, k, down) {
+                #[cfg(not(windows))]
+                EventMsg::Key(k, down, at) => {
+                    if let Err(e) = app.key(&web, k, down, at) {
                         report(e)
                     }
                 }
                 EventMsg::Show => {
+                    app.last = None;
                     app.visible = true;
                     window.set_visible(true);
                     window.set_minimized(false);
                     window.set_focus();
                 }
                 EventMsg::Exit => {
-                    if !app.busy {
-                        *flow = ControlFlow::Exit
+                    if !app.busy || app.reading {
+                        emit(&web, json!({"exitRequested":true}));
                     }
                 }
                 EventMsg::Pause => {
@@ -656,20 +740,28 @@ fn main() -> Result<()> {
             },
             Event::MainEventsCleared => {
                 #[cfg(windows)]
-                for (k, down) in rx.try_iter() {
-                    let _ = app.proxy.send_event(EventMsg::Key(k, down));
+                for ((k, down), at) in rx.try_iter() {
+                    // Already on the event-loop thread. Do not post the input a second time.
+                    if let Err(e) = app.key(&web, k, down, at) {
+                        report(e)
+                    }
                 }
                 if Instant::now() >= tick {
                     if smoke && start.elapsed() > Duration::from_secs(15) {
                         std::process::exit(2)
                     }
-                    tick = Instant::now() + Duration::from_millis(650);
+                    tick = Instant::now() + Duration::from_millis(180);
                     *flow = ControlFlow::WaitUntil(tick);
                     if app.dir.join("show").is_file() {
                         let _ = fs::remove_file(app.dir.join("show"));
                         let _ = app.proxy.send_event(EventMsg::Show);
                     }
-                    if let Some((name, title, false)) = get_active() {
+                    if let Some((name, title, own)) = get_active() {
+                        if own {
+                            // Switching back to the same app after editing is still a new focus event.
+                            app.last = None;
+                            return;
+                        }
                         let n = app.config.select(&name, &title);
                         if app.last.as_ref() != Some(&(name.clone(), n)) {
                             if let Some(t) = &tray {

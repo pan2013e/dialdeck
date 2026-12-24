@@ -71,11 +71,11 @@ if (ctx.delta) deck.scroll(3 * ctx.delta)
 deck.sequence("Mod+K", "Mod+S")
 ```
 
-**Try the alternating Codex example.** In the Codex profile select Press dial and paste the first example above. Test starts with empty state, so it previews the review shortcut every time. Save and focus Codex to alternate on consecutive presses. The screenshot shows a shorter version without the status message.
+**Try the alternating Codex example.** In the Codex profile select Press dial and paste the first example above. Test starts with empty state, so it previews the review shortcut every time. Wait for Auto-saved and focus Codex to alternate on consecutive presses. The screenshot shows a shorter version without the status message.
 
 ![Test result for the Codex review shortcut on Windows](screenshots/en-test.webp)
 
-**验证轮流切换的例子**　在 Codex 配置选择“按下旋钮”，粘贴上面的第一个例子。“试运行”每次从空状态开始，因此总是预览“代码审查”。保存并切到 Codex 后，连续按下旋钮才会在两个动作之间切换。截图使用省略状态提示的简版脚本。
+**验证轮流切换的例子**　在 Codex 配置选择“按下旋钮”，粘贴上面的第一个例子。“试运行”每次从空状态开始，因此总是预览“代码审查”。自动保存后切到 Codex 后，连续按下旋钮才会在两个动作之间切换。截图使用省略状态提示的简版脚本。
 
 ![Windows 下试运行示例，按钮右侧显示 Ctrl+Shift+G](screenshots/zh-test.webp)
 
@@ -102,6 +102,6 @@ deck.led(1)
 
 ## Limits and troubleshooting · 限制与排查
 
-Scripts up to 8192 bytes, 12 total keyboard/media/text/scroll steps, 4096 bytes of JSON state, 8 MiB JS heap and an approximately 60 ms cooperative timeout. No DOM, Node, arbitrary URLs, shell commands, files or asynchronous JavaScript. This is in-process execution. **Review scripts before saving**. Even a valid shortcut can operate another app or submit a form. Preview errors usually mean invalid keys, unsupported agent actions or an exceeded limit. A lock in the preview means a per-app permission is missing.
+Scripts up to 8192 bytes, 12 total keyboard/media/text/scroll steps, 4096 bytes of JSON state, 8 MiB JS heap and an approximately 60 ms cooperative timeout. No DOM, Node, arbitrary URLs, shell commands, files or asynchronous JavaScript. This is in-process execution. **Review scripts before importing**. Even a valid shortcut can operate another app or submit a form. Preview errors usually mean invalid keys, unsupported agent actions or an exceeded limit. A lock in the preview means a per-app permission is missing.
 
 脚本上限 8192 字节。按键、媒体、文本和滚动共用 12 步，状态上限 4096 字节。JS 堆 8 MiB，协作式超时约 60 毫秒。不支持 DOM、Node、任意网址、系统命令、文件读取或异步脚本。进程内执行，仅保存可信脚本。预览出现锁形图标表示缺少权限。

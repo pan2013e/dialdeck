@@ -1,4 +1,10 @@
 const paths = {
+  trash: "M4 7h16M10 4h4M6 7l1 13h10l1-13M10 10v7m4-7v7",
+  copy: "M9 9h11v12H9zM15 6V3H4v12h2",
+  paste: "M9 5H5v16h14V5h-4 M9 3h6v4H9z M9 12h6m-6 4h5",
+  cut: "M8 8l12 11M8 16 20 5M8 6a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
+  record: "M12 21a9 9 0 1 1 .01 0M12 15a3 3 0 1 1 .01 0",
+
   home: "M3 10 12 3l9 7v10H3z M9 20v-7h6v7",
   plus: "M12 5v14M5 12h14",
   check: "M4 12l5 5L20 6",

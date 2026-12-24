@@ -46,7 +46,7 @@ const editor = mountEditor(
   $("code"),
   (s) => {
     binding().script = s || " ";
-    changed();
+    changed(600);
   },
   () => zh,
 );
@@ -69,6 +69,7 @@ function openDialog(title, html, buttons = [], mode = "") {
   stopRecording();
   dialogMode = mode;
   txt("title", title);
+  dismissMenu();
   $("dialog").className = mode;
   $("content").innerHTML = html;
   const r = document.createElement("div");
@@ -80,6 +81,7 @@ function openDialog(title, html, buttons = [], mode = "") {
   $("title").focus({ preventScroll: true });
 }
 function closeDialog() {
+  dismissMenu();
   if (dialogMode === "learn") send("cancel");
   if (dialogMode === "welcome") send("welcomed");
   dialogMode = "";
@@ -91,13 +93,154 @@ $("dialog").oncancel = (e) => {
   e.preventDefault();
   closeDialog();
 };
-function changed() {
+let revision = 0,
+  sentRevision = -1,
+  saveTimer,
+  problem = "",
+  quitPending = false,
+  composing = false;
+function saveState() {
+  const b = $("save");
+  b.disabled = !problem;
+  b.classList.toggle("failed", !!problem);
+  b.title =
+    problem ||
+    t("Valid edits are applied automatically", "有效修改自动保存并生效");
+  txt(
+    "save",
+    problem
+      ? t("Retry", "重试保存")
+      : dirty
+        ? t("Saving…", "保存中…")
+        : t("Auto-saved", "已自动保存"),
+  );
+  decorate("save", problem ? "reset" : dirty ? "save" : "check");
+}
+function flush() {
+  clearTimeout(saveTimer);
+  if (!dirty || composing || sentRevision === revision) return;
+  sentRevision = revision;
+  send("save", { config, revision });
+}
+function changed(delay = 0) {
   dirty = true;
-  $("save").disabled = false;
-  txt("save", t("Save", "保存更改"));
-  decorate("save", "save");
+  revision++;
+  if (problem) $("notice").hidden = true;
+  problem = "";
+  clearTimeout(saveTimer);
+  saveState();
   txt("preview", "");
   renderList();
+  if (delay) saveTimer = setTimeout(flush, delay);
+  else flush();
+}
+function quit() {
+  if (!dirty) {
+    send("quit");
+    return;
+  }
+  if (problem) {
+    if (!$("dialog").open)
+      openDialog(
+        t("Discard invalid changes?", "放弃未保存的修改？"),
+        '<p id="reason"></p>',
+        [
+          cancel(),
+          button(
+            t("Discard & quit", "放弃并退出"),
+            () => send("quit"),
+            "danger",
+          ),
+        ],
+      );
+    if ($("reason")) txt("reason", problem);
+    return;
+  }
+  quitPending = true;
+  flush();
+}
+$("save").onclick = () => {
+  problem = "";
+  sentRevision = -1;
+  saveState();
+  flush();
+};
+document.addEventListener(
+  "compositionstart",
+  () => {
+    composing = true;
+  },
+  true,
+);
+document.addEventListener(
+  "compositionend",
+  () => {
+    composing = false;
+    if (dirty) saveTimer = setTimeout(flush, 400);
+  },
+  true,
+);
+window.addEventListener("blur", () => {
+  if (!problem) flush();
+});
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !recording) {
+      e.preventDefault();
+      if (problem) $("save").click();
+      else flush();
+    }
+  },
+  true,
+);
+function removeProfile(i) {
+  if (!Number.isInteger(i) || i <= 0 || i >= config.profiles.length) return;
+  const candidate = config.profiles[i];
+  openDialog(t("Delete profile?", "删除配置？"), '<p id="deleteTarget"></p>', [
+    cancel(),
+    button(
+      t("Delete", "删除"),
+      () => {
+        if (config.profiles[i] !== candidate) return closeDialog();
+        config.profiles.splice(i, 1);
+        const pin = config.pinned;
+        if (pin === i) config.pinned = null;
+        else if (pin !== null && pin > i) config.pinned--;
+        if (active === i) active = 0;
+        else if (active > i) active--;
+        const next = pi === i ? 0 : pi > i ? pi - 1 : pi;
+        choose(next);
+        changed();
+      },
+      "danger",
+    ),
+  ]);
+  txt(
+    "deleteTarget",
+    t(
+      "Remove “" +
+        candidate.name +
+        "” and its six actions? Other profiles and hardware settings stay unchanged.",
+      "将移除「" +
+        candidate.name +
+        "」和它的六个动作。其他配置和硬件键位保持不变。",
+    ),
+  );
+}
+$("remove").onclick = () => removeProfile(pi);
+function setMode(pin) {
+  config.pinned = pin;
+  $("mode").value = pin ?? "auto";
+  live();
+  changed();
+}
+function toggleProfile(i) {
+  if (i <= 0 || !config.profiles[i]) return;
+  config.profiles[i].disabled = !config.profiles[i].disabled;
+  config.pinned = null;
+  render();
+  changed();
 }
 function live() {
   txt("pause", config.paused ? t("Resume", "恢复") : t("Pause", "暂停"));
@@ -116,6 +259,11 @@ function live() {
   decorate("pause", config.paused ? "play" : "pause");
   $("live").classList.toggle("paused", config.paused);
   $("live").title = $("live").textContent;
+  $("live").classList.toggle("offline", !device.codes);
+  const running = config.paused ? -1 : (config.pinned ?? (app ? active : -1));
+  [...$("nav").children].forEach((b, i) =>
+    b.classList.toggle("running", i === running),
+  );
 }
 function language() {
   document.documentElement.lang = zh ? "zh-CN" : "en";
@@ -278,7 +426,15 @@ function render() {
     if (!p.disabled)
       $("mode").add(new Option(t("Fixed · ", "固定 · ") + name(p.name), i));
   });
-  $("nav").children[pi]?.scrollIntoView({ block: "nearest" });
+  const nav = $("nav"),
+    selected = nav.children[pi];
+  if (selected) {
+    const box = nav.getBoundingClientRect(),
+      item = selected.getBoundingClientRect();
+    if (item.top < box.top) nav.scrollTop += item.top - box.top;
+    else if (item.bottom > box.bottom)
+      nav.scrollTop += item.bottom - box.bottom;
+  }
   $("mode").value = config.pinned ?? "auto";
   txt("heading", name(profile().name));
   const matcher = profile()
@@ -301,47 +457,26 @@ function render() {
   );
   $("heading").title = $("heading").textContent;
   $("subtitle").title = $("subtitle").textContent;
-  $("rules").hidden = $("toggle").hidden = !pi;
+  $("rules").hidden = $("toggle").hidden = $("remove").hidden = !pi;
+  txt("remove", t("Delete", "删除"));
+  $("remove").title = t("Delete profile", "删除配置");
+  decorate("remove", "trash");
   txt(
     "toggle",
     profile().disabled
       ? t("Enable", "启用此配置")
       : t("Use default", "使用日常"),
   );
-  $("save").disabled = !dirty;
-  txt("save", dirty ? t("Save", "保存更改") : t("Saved", "已保存"));
-  decorate("save", dirty ? "save" : "check");
+  saveState();
   live();
   select(ki);
 }
-$("toggle").onclick = () => {
-  const beforeToggleDirty = dirty;
-  profile().disabled = !profile().disabled;
-  config.pinned = null;
-  changed();
-  render();
-  if (!beforeToggleDirty) send("save", { config });
-};
-$("mode").onchange = () => {
-  if (dirty) {
-    notice(t("Save your edits first", "请先保存当前更改"));
-    $("mode").value = config.pinned ?? "auto";
-    return;
-  }
-  config.pinned = $("mode").value === "auto" ? null : +$("mode").value;
-  changed();
-  send("save", { config });
-};
+$("toggle").onclick = () => toggleProfile(pi);
+$("mode").onchange = () =>
+  setMode($("mode").value === "auto" ? null : +$("mode").value);
 $("lang").onchange = () => send("language", { language: $("lang").value });
 $("pause").onclick = () => send("pause");
-$("quit").onclick = () =>
-  dirty
-    ? openDialog(t("Discard unsaved edits?", "放弃未保存的更改？"), "", [
-        cancel(),
-        button(t("Discard & quit", "放弃并退出"), () => send("quit"), "danger"),
-      ])
-    : send("quit");
-$("save").onclick = () => send("save", { config });
+$("quit").onclick = quit;
 $("presets").onchange = () => {
   if ($("presets").value === "") return;
   Object.assign(binding(), choices[+$("presets").value]);
@@ -423,6 +558,13 @@ $("record").onclick = () => {
   txt("record", t("Press keys…", "按下组合键…"));
 };
 window.addEventListener("blur", stopRecording);
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (recording && !e.target.closest("#record")) stopRecording();
+  },
+  true,
+);
 window.addEventListener("keydown", (e) => {
   if (dialogMode === "learn" && /^Key[A-Z]$/.test(e.code)) {
     e.preventDefault();
@@ -462,11 +604,11 @@ document
 $("label").oninput = () => {
   binding().label = $("label").value;
   $("label").title = $("label").value;
-  changed();
+  changed(350);
 };
 $("key").oninput = () => {
   binding().key = $("key").value;
-  changed();
+  changed(350);
 };
 
 function choose(i) {
@@ -580,19 +722,14 @@ function rules(newApp) {
   if (!newApp)
     actions.push(
       button(
-        t("Remove", "移除"),
-        () => {
-          config.profiles.splice(pi, 1);
-          config.pinned = null;
-          choose(0);
-          changed();
-        },
+        t("Delete profile", "删除配置"),
+        () => removeProfile(pi),
         "danger",
       ),
     );
   actions.push(
     button(
-      t("Apply to draft", "应用到草稿"),
+      newApp ? t("Add profile", "添加配置") : t("Apply", "应用"),
       () => {
         const app = $("papp").value.trim(),
           title = $("ptitle").value.trim(),
@@ -721,8 +858,8 @@ function welcome(step = 0) {
     [
       t("Set up your workspace", "按应用切换动作"),
       t(
-        "Add an app or pick a recent window. Select a control, record a shortcut or write a script, then test and save. Use default keeps your edits while switching back to Everyday.",
-        "从预设或最近窗口添加应用。点选动作后录制快捷键或编写脚本，试运行后保存。选择“使用日常”即可保留原配置并暂停该应用映射。",
+        "Add an app or pick a recent window. Select a control, record a shortcut or write a script, then test. Edits save automatically. Use default keeps your edits while switching back to Everyday.",
+        "从预设或最近窗口添加应用。点选动作后录制快捷键或编写脚本，修改会自动保存。选择“使用日常”即可保留原配置并暂停该应用映射。",
       ),
     ],
   ];
@@ -776,13 +913,13 @@ $("help").onclick = () =>
     t("DialDeck guide", "使用指南"),
     "<p>" +
       t(
-        "Select a control to edit. When this window is focused, F13–F18 only highlight the control. Switch to your target app to use saved actions. Closing the window keeps DialDeck in the tray.",
-        "点选动作进行编辑。当前窗口在前台时，F13–F18 仅高亮对应动作。切到目标应用后执行已保存的动作。关闭窗口后驻留托盘。",
+        "Select a control to edit. When this window is focused, F13–F18 only highlight the control. Switch to your target app to use auto-saved actions. Closing the window keeps DialDeck in the tray.",
+        "点选动作进行编辑。当前窗口在前台时，F13–F18 仅高亮对应动作。修改自动保存，切到目标应用后执行。关闭窗口后驻留托盘。",
       ) +
       "</p><p>" +
       t(
-        "Export a JSON draft for your agent. Review imported scripts and save to activate. Hardware and permissions stay local.",
-        "导出 JSON 草稿给你的 Agent。导入后请检查脚本，再保存启用。硬件备份和权限留在本机。",
+        "Export a JSON draft for your agent. Review scripts before confirming import. Hardware and permissions stay local.",
+        "导出 JSON 草稿给你的 Agent。确认导入前请先检查脚本。硬件备份和权限留在本机。",
       ) +
       "</p>",
     [
@@ -843,14 +980,14 @@ function review(rows) {
     t("Review import", "检查导入内容"),
     '<p id="summary"></p><p id="profiles"></p><p>' +
       t(
-        "Replace the current draft, including unsaved edits. Review scripts before saving. HTTP and lighting permissions are reset.",
-        "将替换当前草稿，包括未保存的修改。请检查脚本后再保存。HTTP 和灯光权限会清空。",
+        "Import replaces all profiles immediately. Review scripts before confirming. HTTP and lighting permissions are reset.",
+        "确认后会立即替换全部配置并自动保存。请先检查脚本。HTTP 和灯光权限会清空。",
       ) +
       '</p><pre id="scripts"></pre>',
     [
       cancel(),
       button(
-        t("Load as draft", "载入草稿"),
+        t("Import and apply", "导入并生效"),
         () => {
           config.profiles = rows;
           config.pinned = null;
@@ -944,6 +1081,7 @@ function devices() {
       ) +
       "</p>",
     btns,
+    "device",
   );
   txt(
     "diagnostic",
@@ -1050,6 +1188,29 @@ window.receive = (m) => {
   if (m.device) {
     device = m.device;
     status();
+    live();
+    if (device.reconnected) {
+      if (dialogMode === "learn" || dialogMode === "restore") {
+        closeDialog();
+        notice(
+          t(
+            "Device changed. Start calibration again.",
+            "设备发生变化，请重新校准。",
+          ),
+        );
+      } else if (dialogMode === "device") {
+        devices();
+      }
+      txt(
+        "activity",
+        device.codes
+          ? t(
+              "Pad reconnected · mapping refreshed",
+              "小键盘已重新连接，键位已刷新",
+            )
+          : message(device.error),
+      );
+    }
     $("setup").disabled = $("device").disabled = false;
     if (device.changed) {
       if (device.error) devices();
@@ -1079,11 +1240,51 @@ window.receive = (m) => {
           insert: "deck.agent('review'); deck.show('OK')",
         },
       });
+      flush();
       $("test").click();
     }
   }
   if (m.learn) learn(m.learn);
-  if (m.hidden) closeDialog();
+  if (m.saved === revision) {
+    dirty = false;
+    problem = "";
+    saveState();
+    if ($("preview").classList.contains("error")) {
+      txt("preview", "");
+      $("preview").classList.remove("error");
+    }
+    if (quitPending) {
+      quitPending = false;
+      quit();
+    }
+  }
+  if (m.saveError && m.revision === revision) {
+    problem = message(m.saveError);
+    saveState();
+    const detail =
+      t(
+        "Not saved. Previous settings still active. ",
+        "未保存，仍使用上次有效配置。",
+      ) + problem;
+    txt("preview", detail);
+    $("preview").classList.add("error");
+    if (!document.activeElement?.closest("#code,#key")) notice(detail);
+    if (quitPending) {
+      quitPending = false;
+      send("show");
+      quit();
+    }
+  }
+  if (m.exitRequested) {
+    if (problem) send("show");
+    quit();
+  }
+  if (m.hidden) {
+    dismissMenu();
+    if (!problem) flush();
+    closeDialog();
+  }
+
   if (m.paused !== undefined) {
     config.paused = m.paused;
     live();
@@ -1092,8 +1293,22 @@ window.receive = (m) => {
   if (m.active !== undefined && config) {
     app = m.app;
     active = m.active;
-    recent = m.recent;
-    live();
+    if (m.recent) recent = m.recent;
+    // The native foreground lookup excludes our own window. WebView focus can
+    // remain true during an OS switch and must not veto that result.
+    if (
+      !config.paused &&
+      config.pinned === null &&
+      !dirty &&
+      !dialogMode &&
+      !recording &&
+      !$("contextMenu") &&
+      config.profiles[active] &&
+      pi !== active
+    ) {
+      pi = active;
+      render();
+    } else live();
     if (dialogMode === "rules") recentOptions();
   }
   if (m.hit !== undefined) {
@@ -1136,7 +1351,7 @@ window.receive = (m) => {
         .filter(Boolean)
         .join(" → ") || t("No actions", "无动作"),
     );
-    if (!smoke) $("preview").scrollIntoView({ block: "nearest" });
+
     if (smoke) {
       const oversize = () =>
         document.documentElement.scrollWidth > innerWidth ||
@@ -1154,6 +1369,7 @@ window.receive = (m) => {
           templates: library.length,
           docs: deckDocs.length,
           preview: p,
+          autosaved: !dirty,
           width: innerWidth,
           overflow: normalOverflow || expandedOverflow,
           editorHeight: document.querySelector(".cm-scroller").offsetHeight,

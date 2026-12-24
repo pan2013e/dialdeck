@@ -494,6 +494,26 @@ mod tests {
         assert!(c.validate().is_err());
     }
     #[test]
+    fn route_foreground_across_apps_and_exclude_unrelated_chatgpt() {
+        let c = catalog();
+        let windows = [
+            (
+                r"C:\Program Files\WindowsApps\OpenAI.Codex_26.12\app\ChatGPT.exe",
+                "",
+                1,
+            ),
+            (r"C:\Apps\Chrome.exe", "Codex", 0),
+            (r"C:\Apps\Photoshop.exe", "Camera Raw Filter", 2),
+            (r"C:\Apps\Photoshop.exe", "test.psd", 3),
+            (r"C:\Apps\ChatGPT.exe", "", 0),
+            (r"C:\Apps\Codex.exe", "", 1),
+        ];
+        for (path, title, expected) in windows {
+            assert_eq!(c.select(&canonical(path, ""), title), expected);
+        }
+    }
+
+    #[test]
     fn shared_state_and_media() {
         let b = Binding {
             label: "test".into(),

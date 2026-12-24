@@ -26,6 +26,11 @@
       <nav id="nav"></nav>
       <button id="browse"></button>
       <div class="bottom">
+        <div class="switchbox">
+          <div id="modeTitle"></div>
+          <select id="mode" aria-label="切换模式"></select>
+          <div id="live" role="status">等待切换到其他应用</div>
+        </div>
         <div class="row tools">
           <button id="import"></button><button id="export"></button>
         </div>
@@ -33,10 +38,7 @@
           <button id="help">?</button
           ><select id="lang" aria-label="Language"></select>
         </div>
-        <div class="section" id="modeTitle"></div>
-        <select id="mode" aria-label="切换模式"></select>
-        <div id="live">等待切换到其他应用</div>
-        <div class="row">
+        <div class="row session">
           <button id="pause">暂停</button><button id="quit">退出</button>
         </div>
       </div>
@@ -49,7 +51,8 @@
         </div>
         <div class="row">
           <button id="toggle"></button><button id="rules">匹配规则</button
-          ><button class="solid" id="save">保存更改</button>
+          ><button id="save" aria-live="polite"></button
+          ><button id="remove" class="danger"></button>
         </div>
       </header>
       <div id="setupbar">
@@ -134,6 +137,7 @@
     </script>
     <script>
       /*LOGIC*/
+      /*MENUS*/
     </script>
   </body>
 </html>

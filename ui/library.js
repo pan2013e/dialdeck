@@ -136,7 +136,22 @@ function templates(os, base) {
     ["New window", "新窗口", "Ctrl+Shift+N"],
     ["Next tab", "下一标签", "Ctrl+PageDown"],
   ]);
-  return library;
+  const platforms = {
+    "Windows Terminal": ["windows"],
+    Notepad: ["windows"],
+    "Terminal · macOS": ["macos"],
+    Safari: ["macos"],
+    "GNOME Terminal": ["linux"],
+    "Camera Raw": ["windows", "macos"],
+    Photoshop: ["windows", "macos"],
+    Claude: ["windows", "macos"],
+    Word: ["windows", "macos"],
+    Excel: ["windows", "macos"],
+    PowerPoint: ["windows", "macos"],
+  };
+  return library.filter(
+    (p) => !Object.hasOwn(platforms, p.name) || platforms[p.name].includes(os),
+  );
 }
 const labels = {
   日常: "Everyday",

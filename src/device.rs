@@ -6,14 +6,57 @@ use std::{fs, path::Path, thread::sleep, time::Duration};
 
 type Rows = Vec<Vec<u8>>;
 
+fn matches_pad(d: &hidapi::DeviceInfo) -> bool {
+    d.vendor_id() == 0x514c
+        && d.product_id() == 0x8850
+        && d.usage_page() == 0xff00
+        && d.usage() == 1
+}
+
+// Poll only the configuration interface. The identity stays inside the watcher.
+pub fn watch(wake: std::sync::mpsc::Receiver<()>, notify: impl Fn() -> bool) {
+    let mut api = HidApi::new().ok();
+    let mut previous = None;
+    let mut forced = false;
+    loop {
+        if api.is_none() {
+            api = HidApi::new().ok()
+        }
+        if let Some(ctx) = api.as_mut()
+            && ctx
+                .reset_devices()
+                .and_then(|_| ctx.add_devices(0x514c, 0x8850))
+                .is_ok()
+        {
+            let mut ids: Vec<_> = ctx
+                .device_list()
+                .filter(|d| matches_pad(d))
+                .map(|d| (d.path().to_owned(), d.serial_number().map(String::from)))
+                .collect();
+            ids.sort();
+            if should_refresh(previous.as_ref(), &ids, forced) && !notify() {
+                break;
+            }
+            previous = Some(ids);
+        }
+        forced = match wake.recv_timeout(Duration::from_millis(1200)) {
+            Ok(()) => {
+                sleep(Duration::from_millis(140));
+                while wake.try_recv().is_ok() {}
+                true
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            Err(_) => break,
+        };
+    }
+}
+fn should_refresh<T: PartialEq>(old: Option<&T>, current: &T, forced: bool) -> bool {
+    forced || old.is_some_and(|prior| prior != current)
+}
+
 fn connect() -> Result<(HidDevice, String)> {
     let api = HidApi::new()?;
-    let mut all = api.device_list().filter(|d| {
-        d.vendor_id() == 0x514c
-            && d.product_id() == 0x8850
-            && d.usage_page() == 0xff00
-            && d.usage() == 1
-    });
+    let mut all = api.device_list().filter(|d| matches_pad(d));
     let info = all.next().context("未检测到 514C:8850，请用 USB 连接")?;
     ensure!(all.next().is_none(), "请只连接一台同型号设备");
     let serial = info.serial_number().unwrap_or_default().to_owned();
@@ -207,6 +250,16 @@ pub fn set_effect(mode: u8) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn refresh_on_attach_detach_and_fast_replug() {
+        let empty = Vec::<u8>::new();
+        let pad = vec![1];
+        assert!(!super::should_refresh(None, &pad, false));
+        assert!(!super::should_refresh(Some(&pad), &pad, false));
+        assert!(super::should_refresh(Some(&pad), &empty, false));
+        assert!(super::should_refresh(Some(&empty), &pad, false));
+        assert!(super::should_refresh(Some(&pad), &pad, true));
+    }
     use super::*;
     #[test]
     fn restore_partial_update_and_reject_conflicts() {

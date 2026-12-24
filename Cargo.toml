@@ -1,6 +1,6 @@
 [package]
 name = "dialdeck"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 publish = false
 
@@ -24,7 +24,7 @@ active-win-pos-rs = "0.11"
 global-hotkey = "0.11"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = {version="0.61",features=["Win32_UI_Input","Win32_UI_WindowsAndMessaging","Win32_Foundation","Win32_UI_Input_KeyboardAndMouse","Win32_System_LibraryLoader"]}
+windows-sys = {version="0.61",features=["Win32_UI_Input","Win32_UI_WindowsAndMessaging","Win32_Foundation","Win32_UI_Input_KeyboardAndMouse","Win32_System_LibraryLoader","Win32_System_Threading"]}
 
 [profile.release]
 strip = true
