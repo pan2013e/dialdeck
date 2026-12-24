@@ -1,0 +1,202 @@
+//! Only the 3 + 1, kind 11 layout. No firmware, layout, lighting or reset commands.
+use anyhow::{Context, Result, ensure};
+use hidapi::{HidApi, HidDevice};
+use serde::{Deserialize, Serialize};
+use std::{fs, path::Path, thread::sleep, time::Duration};
+
+type Rows = Vec<Vec<u8>>;
+
+fn connect() -> Result<(HidDevice, String)> {
+    let api = HidApi::new()?;
+    let mut all = api.device_list().filter(|d| {
+        d.vendor_id() == 0x514c
+            && d.product_id() == 0x8850
+            && d.usage_page() == 0xff00
+            && d.usage() == 1
+    });
+    let info = all.next().context("未检测到 514C:8850，请用 USB 连接")?;
+    ensure!(all.next().is_none(), "请只连接一台同型号设备");
+    let serial = info.serial_number().unwrap_or_default().to_owned();
+    let dev = info.open_device(&api)?;
+    send(&dev, &[3, 0xfb, 0xfb, 0xfb])?;
+    let r = read(&dev)?;
+    ensure!(
+        r[..5] == [3, 0xfb, 3, 1, 11],
+        "固件或布局不匹配，已禁止写入"
+    );
+    Ok((dev, serial))
+}
+fn send(d: &HidDevice, bytes: &[u8]) -> Result<()> {
+    let mut buf = [0; 65];
+    buf[..bytes.len()].copy_from_slice(bytes);
+    ensure!(d.write(&buf)? == 65, "HID 报告不完整");
+    Ok(())
+}
+fn read(d: &HidDevice) -> Result<Vec<u8>> {
+    let mut r = vec![0; 65];
+    ensure!(
+        d.read_timeout(&mut r, 1000)? == 65,
+        "设备响应超时或长度异常"
+    );
+    Ok(r)
+}
+fn layer(d: &HidDevice) -> Result<Rows> {
+    send(d, &[3, 0xfa, 25, 0, 1])?;
+    (1..=25)
+        .map(|i| {
+            let r = read(d)?;
+            ensure!(r[..4] == [3, 0xfa, i, 1], "第一层返回了意外槽位");
+            Ok(r)
+        })
+        .collect()
+}
+fn simple(r: &[u8]) -> Option<u8> {
+    if r.len() == 65
+        && r[4] == 1
+        && r[5] <= 1
+        && r[6..9] == [1, 0, 0]
+        && r[10..].iter().all(|v| *v == 0)
+    {
+        Some(r[9])
+    } else {
+        None
+    }
+}
+pub fn probe() -> Result<Vec<Option<u8>>> {
+    let (d, _) = connect()?;
+    Ok(layer(&d)?.iter().map(|r| simple(r)).collect())
+}
+#[derive(Serialize, Deserialize)]
+struct Backup {
+    serial: String,
+    rows: Rows,
+    slots: [usize; 6],
+}
+
+fn resolve(rows: &Rows, codes: [u8; 6]) -> Result<[usize; 6]> {
+    let mut slots = [0; 6];
+    for (i, k) in codes.into_iter().enumerate() {
+        ensure!(
+            (4..=29).contains(&k) && !codes[..i].contains(&k),
+            "校准需要六个不同的字母"
+        );
+        let mut found = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| simple(r) == Some(k));
+        slots[i] = found
+            .next()
+            .context("第一层没有对应的单键，请检查当前层")?
+            .0;
+        ensure!(found.next().is_none(), "存在重复键码，无法确定物理位置");
+    }
+    Ok(slots)
+}
+fn packet(row: &[u8]) -> Result<Vec<u8>> {
+    ensure!(
+        simple(row).is_some() && row[..2] == [3, 250] && (1..=25).contains(&row[2]) && row[3] == 1,
+        "不支持的原始记录"
+    );
+    let mut p = row.to_vec();
+    p[1] = 0xfd;
+    Ok(p)
+}
+fn update(d: &HidDevice, b: &Backup, restore: bool) -> Result<()> {
+    ensure!(b.rows.len() == 25, "备份不完整");
+    let mut current = layer(d)?;
+    let mut next = current.clone();
+    for (i, &s) in b.slots.iter().enumerate() {
+        ensure!(s < 25 && !b.slots[..i].contains(&s), "无效备份索引");
+        let orig = &b.rows[s];
+        packet(orig)?;
+        ensure!(
+            orig[2] as usize == s + 1 && (4..=29).contains(&orig[9]),
+            "备份槽位无效"
+        );
+        let target = 104 + i as u8;
+        ensure!(
+            current[s] == *orig || (restore && simple(&current[s]) == Some(target)),
+            "槽位 {} 已由其他配置修改，停止操作",
+            s + 1
+        );
+        next[s] = orig.clone();
+        if !restore {
+            next[s][5] = 0;
+            next[s][9] = target;
+        }
+    }
+    for s in b.slots {
+        if current[s] == next[s] {
+            continue;
+        }
+        send(d, &packet(&next[s])?)?;
+        sleep(Duration::from_millis(40));
+        send(d, &[3, 0xfd, 0xfe, 0xff])?;
+        sleep(Duration::from_millis(1000));
+        let check = layer(d)?;
+        ensure!(
+            simple(&check[s]) == simple(&next[s])
+                && (0..25).all(|j| j == s || current[j] == check[j]),
+            "槽位 {} 回读不符，已停止。请保留备份并检查设备。",
+            s + 1
+        );
+        current = check;
+    }
+    Ok(())
+}
+pub fn change(dir: &Path, calibration: Option<[u8; 6]>) -> Result<()> {
+    let (d, serial) = connect()?;
+    ensure!(
+        !serial.is_empty(),
+        "设备没有序列号，无法安全配对备份。可用厂商工具设置 F13–F18"
+    );
+    let path = dir.join("original.json");
+    if let Some(codes) = calibration {
+        let rows = layer(&d)?;
+        ensure!(
+            rows.iter()
+                .filter_map(|r| simple(r))
+                .all(|k| !(104..=109).contains(&k)),
+            "已有 F13–F18 映射，请先检查第一层"
+        );
+        let slots = resolve(&rows, codes)?;
+        let b = Backup {
+            serial,
+            rows,
+            slots,
+        };
+        let mut f = fs::File::create_new(&path).context("无法创建备份。若已绑定，请先恢复")?;
+        serde_json::to_writer(&mut f, &b)?;
+        f.sync_all()?;
+        update(&d, &b, false)
+    } else {
+        let b: Backup = serde_json::from_slice(&fs::read(&path)?)?;
+        ensure!(b.serial == serial, "设备序列号与备份不符");
+        update(&d, &b, true)?;
+        fs::rename(&path, dir.join("last-restored.json"))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn match_by_code() {
+        let mut rows = Rows::new();
+        for i in 1..=25 {
+            let mut r = vec![0; 65];
+            r[..10].copy_from_slice(&[3, 250, i, 1, 1, 1, 1, 0, 0, i + 3]);
+            rows.push(r)
+        }
+        assert_eq!(
+            resolve(&rows, [4, 5, 6, 22, 21, 20]).unwrap(),
+            [0, 1, 2, 18, 17, 16]
+        );
+        assert!(resolve(&rows, [4, 4, 6, 22, 21, 20]).is_err());
+        assert_eq!(packet(&rows[0]).unwrap()[..4], [3, 253, 1, 1]);
+        rows[1][6] = 2;
+        assert!(resolve(&rows, [4, 5, 6, 22, 21, 20]).is_err());
+        assert!(packet(&rows[1]).is_err());
+    }
+}

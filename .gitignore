@@ -1,0 +1,9 @@
+/target/
+/dist/
+.DS_Store
+*.log
+*.local.*
+*.json
+.env*
+*.exe
+*.pdb

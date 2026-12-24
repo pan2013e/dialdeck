@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>DialDeck</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<aside>
+ <div class="brand"><span class="logo"></span>DialDeck</div>
+ <button id="device" class="hardware"><span><i id="dot"></i>Mini 3 + 1</span><small id="connection">正在检测…</small><em>›</em></button>
+ <div class="section">应用配置<button id="add" title="新建配置">＋</button></div>
+ <nav id="nav"></nav>
+ <div class="bottom">
+ <div class="section">运行模式</div>
+ <select id="mode" aria-label="切换模式"></select>
+ <div id="live">等待切换到其他应用</div>
+ <div class="row"><button id="pause">暂停</button><button id="quit">退出</button></div>
+ </div>
+</aside>
+<main>
+<header><div><h1 id="heading">DialDeck</h1><span id="subtitle"></span></div>
+<div class="row"><button id="rules">匹配规则</button><button class="solid" id="save">保存更改</button></div></header>
+<div id="setupbar"><span id="hint"></span><button id="setup">设置设备 ↗</button></div>
+<div class="columns">
+<section class="visual">
+ <div class="panelhead"><b>控制布局</b><small id="layer">LAYER 01</small></div>
+ <div class="desk"><div class="board">
+ <button data-id="0">1</button><button data-id="1">2</button><button data-id="2">3</button>
+ <button data-id="4" aria-label="按下旋钮" class="knob"></button>
+ </div></div>
+ <div id="list"></div>
+</section>
+<section class="editor">
+ <div class="panelhead"><b id="control">按键 1</b><small id="fkey">F13</small></div>
+ <div class="tabs"><button id="shortcut">快捷键</button><button id="script">JavaScript</button></div>
+ <label>动作名称<input id="label" maxlength="36"></label>
+ <div id="normal">
+ <label>快捷键<div class="record"><input id="key" spellcheck="false" maxlength="70"><button id="record">录制</button></div></label>
+ <label>常用动作<select id="presets"></select></label>
+ <p>点击录制后，按下组合键。也可以直接输入，如 Mod+Shift+P。Mod 在 Mac 上代表 ⌘，其他系统上代表 Ctrl。</p>
+ </div>
+ <div id="scripting" hidden>
+ <div class="row"><small>同步脚本 · 单次触发</small><button class="link" id="api">API 与示例 ↗</button></div>
+ <textarea id="code" spellcheck="false" placeholder="deck.key('Mod+K')"></textarea>
+ </div>
+ <div class="row"><button id="test">▷ 试运行</button><small>仅预览，不发送按键</small></div>
+ <div id="preview" role="status"></div>
+</section>
+</div>
+<footer><span id="activity">点击按键或下方动作进行编辑</span><button id="reset" class="link">还原预设</button></footer>
+</main>
+<dialog id="dialog"><div class="row"><h2 id="title"></h2><button id="close" aria-label="关闭">×</button></div><div id="content"></div></dialog>
+<div id="notice" role="alert" hidden></div>
+<script>/*LOGIC*/</script>
+</body>
+</html>

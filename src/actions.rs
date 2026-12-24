@@ -1,0 +1,419 @@
+use anyhow::{Result, anyhow, bail, ensure};
+use enigo::{Direction, Enigo, Key, Keyboard};
+use rquickjs::{CatchResultExt, Context, Runtime};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Binding {
+    pub label: String,
+    pub key: String,
+    pub script: String,
+}
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Profile {
+    pub name: String,
+    pub app: String,
+    pub title: String,
+    pub bindings: [Binding; 6],
+}
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Config {
+    pub profiles: Vec<Profile>,
+    pub pinned: Option<usize>,
+    pub paused: bool,
+}
+
+pub const INPUTS: [&str; 6] = ["key1", "key2", "key3", "left", "press", "right"];
+
+pub fn defaults() -> Config {
+    let create = |name: &str, app: &str, title: &str, keys: [(&str, &str); 6]| Profile {
+        name: name.into(),
+        app: app.into(),
+        title: title.into(),
+        bindings: keys.map(|(l, k)| Binding {
+            label: l.into(),
+            key: k.into(),
+            script: String::new(),
+        }),
+    };
+    let daily = if cfg!(target_os = "macos") {
+        [
+            ("截取区域", "Cmd+Shift+4"),
+            ("聚焦搜索", "Cmd+Space"),
+            ("播放 / 暂停", "PlayPause"),
+        ]
+    } else if cfg!(windows) {
+        [
+            ("截取区域", "Win+Shift+S"),
+            ("剪贴板历史", "Win+V"),
+            ("播放 / 暂停", "PlayPause"),
+        ]
+    } else {
+        [
+            ("截图", "PrintScreen"),
+            ("切换窗口", "Alt+Tab"),
+            ("播放 / 暂停", "PlayPause"),
+        ]
+    };
+    Config {
+        paused: false,
+        pinned: None,
+        profiles: vec![
+            create(
+                "日常",
+                "",
+                "",
+                [
+                    daily[0],
+                    daily[1],
+                    daily[2],
+                    ("降低音量", "VolumeDown"),
+                    ("静音", "Mute"),
+                    ("提高音量", "VolumeUp"),
+                ],
+            ),
+            create(
+                "Codex",
+                "codex",
+                "",
+                [
+                    ("待处理会话", "Mod+Alt+A"),
+                    ("代码审查", "Mod+Shift+G"),
+                    ("新建会话", "Mod+N"),
+                    ("上一会话", "Ctrl+Shift+Tab"),
+                    ("命令菜单", "Mod+Shift+P"),
+                    ("下一会话", "Ctrl+Tab"),
+                ],
+            ),
+            create(
+                "Camera Raw",
+                "photoshop|bridge|camera raw",
+                "camera raw|camera raw 滤镜|camera raw filter|cameraraw",
+                [
+                    ("循环对比视图", "Q"),
+                    ("撤销", "Mod+Z"),
+                    ("重做", "Mod+Shift+Z"),
+                    ("缩小", "Mod+Minus"),
+                    ("适合窗口", "Mod+0"),
+                    ("放大", "Mod+Equal"),
+                ],
+            ),
+            create(
+                "Photoshop",
+                "photoshop",
+                "",
+                [
+                    ("画笔", "B"),
+                    ("撤销", "Mod+Z"),
+                    ("重做", "Mod+Shift+Z"),
+                    ("减小画笔", "BracketLeft"),
+                    ("适合窗口", "Mod+0"),
+                    ("增大画笔", "BracketRight"),
+                ],
+            ),
+        ],
+    }
+}
+pub fn canonical(path: &str, name: &str) -> String {
+    let p = path.to_lowercase().replace('\\', "/");
+    let exe = p.rsplit('/').next().unwrap_or("").trim_end_matches(".exe");
+    if exe == "codex"
+        || (exe == "chatgpt" && (p.contains("/openai.codex_") || p.contains("/codex.app/")))
+    {
+        return "codex".into();
+    }
+    if exe.is_empty() {
+        name.to_lowercase()
+    } else {
+        exe.into()
+    }
+}
+fn matches(s: &str, rule: &str) -> bool {
+    rule.trim().is_empty()
+        || rule
+            .to_lowercase()
+            .split('|')
+            .map(str::trim)
+            .any(|q| !q.is_empty() && s.to_lowercase().contains(q))
+}
+impl Config {
+    pub fn select(&self, app: &str, title: &str) -> usize {
+        if let Some(i) = self.pinned {
+            return i;
+        }
+        self.profiles
+            .iter()
+            .enumerate()
+            .skip(1)
+            .rev()
+            .filter(|(_, p)| matches(app, &p.app) && matches(title, &p.title))
+            .max_by_key(|(_, p)| !p.title.trim().is_empty())
+            .map_or(0, |(i, _)| i)
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=32).contains(&self.profiles.len())
+                && self.pinned.is_none_or(|n| n < self.profiles.len()),
+            "配置数量或锁定项无效"
+        );
+        for (i, p) in self.profiles.iter().enumerate() {
+            ensure!(
+                !p.name.trim().is_empty()
+                    && p.name.len() <= 100
+                    && p.app.len() + p.title.len() <= 512,
+                "配置名称或规则过长"
+            );
+            ensure!(
+                i == 0 || !p.app.trim().is_empty() || !p.title.trim().is_empty(),
+                "需要应用名或标题规则"
+            );
+            for b in &p.bindings {
+                ensure!(
+                    b.label.len() <= 120 && b.key.len() <= 100 && b.script.len() <= 8192,
+                    "动作内容过长"
+                );
+                if b.script.is_empty() {
+                    parse(&b.key)?;
+                } else {
+                    compile(&b.script)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+fn parse(value: &str) -> Result<Vec<Key>> {
+    let mut parts = value
+        .split('+')
+        .map(|x| x.trim().to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    let code = parts.pop().unwrap();
+    let mut keys = vec![];
+    for m in parts {
+        let k = match m.as_str() {
+            "mod" if cfg!(target_os = "macos") => Key::Meta,
+            "ctrl" | "control" | "mod" => Key::Control,
+            "cmd" | "win" | "super" | "meta" => Key::Meta,
+            "shift" => Key::Shift,
+            "alt" | "option" => Key::Alt,
+            _ => bail!("未知修饰键 {m}"),
+        };
+        ensure!(!keys.contains(&k), "重复的修饰键");
+        keys.push(k);
+    }
+    let key = match code.as_str() {
+        "volumeup" => Key::VolumeUp,
+        "volumedown" => Key::VolumeDown,
+        "mute" => Key::VolumeMute,
+        "playpause" => Key::MediaPlayPause,
+        "nexttrack" => Key::MediaNextTrack,
+        "prevtrack" => Key::MediaPrevTrack,
+        "tab" => Key::Tab,
+        "space" => Key::Space,
+        "enter" => Key::Return,
+        "escape" | "esc" => Key::Escape,
+        "backspace" => Key::Backspace,
+        "delete" => Key::Delete,
+        "arrowleft" | "left" => Key::LeftArrow,
+        "arrowright" | "right" => Key::RightArrow,
+        "up" | "arrowup" => Key::UpArrow,
+        "down" | "arrowdown" => Key::DownArrow,
+        "pageup" => Key::PageUp,
+        "pagedown" => Key::PageDown,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "f1" => Key::F1,
+        "f2" => Key::F2,
+        "f3" => Key::F3,
+        "f4" => Key::F4,
+        "f5" => Key::F5,
+        "f6" => Key::F6,
+        "f7" => Key::F7,
+        "f8" => Key::F8,
+        "f9" => Key::F9,
+        "f10" => Key::F10,
+        "f11" => Key::F11,
+        "f12" => Key::F12,
+        #[cfg(target_os = "linux")]
+        "printscreen" => Key::Other(0xff61),
+        s => {
+            let c = match s {
+                "bracketleft" => '[',
+                "bracketright" => ']',
+                "minus" => '-',
+                "equal" => '=',
+                "comma" => ',',
+                "period" => '.',
+                "slash" => '/',
+                "backquote" => '\x60',
+                "backslash" => '\\',
+                "semicolon" => ';',
+                "quote" => '\'',
+                _ if s.len() == 1 && s.is_ascii() => s.chars().next().unwrap(),
+                _ => bail!("不支持的键 {code}"),
+            };
+            #[cfg(windows)]
+            {
+                let vk = match c {
+                    '[' => 219,
+                    ']' => 221,
+                    '-' => 189,
+                    '=' => 187,
+                    ',' => 188,
+                    '.' => 190,
+                    '/' => 191,
+                    '\x60' => 192,
+                    '\\' => 220,
+                    ';' => 186,
+                    '\'' => 222,
+                    _ if c.is_ascii_alphanumeric() => c.to_ascii_uppercase() as u32,
+                    _ => bail!("不支持的键 {c}"),
+                };
+                Key::Other(vk)
+            }
+            #[cfg(not(windows))]
+            {
+                Key::Unicode(c)
+            }
+        }
+    };
+    keys.push(key);
+    Ok(keys)
+}
+pub fn execute(plan: &Plan) -> Result<()> {
+    if plan.keys.is_empty() {
+        return Ok(());
+    }
+    let mut kb = Enigo::new(&Default::default()).map_err(|e| anyhow!("{e}"))?;
+    for chord in &plan.keys {
+        let keys = parse(chord)?;
+        for k in &keys[..keys.len() - 1] {
+            kb.key(*k, Direction::Press)?;
+        }
+        kb.key(*keys.last().unwrap(), Direction::Click)?;
+        for k in keys[..keys.len() - 1].iter().rev() {
+            kb.key(*k, Direction::Release)?;
+        }
+    }
+    Ok(())
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Plan {
+    pub keys: Vec<String>,
+    pub note: String,
+    pub state: Value,
+}
+fn js(src: &str) -> Result<String> {
+    let runtime = Runtime::new().map_err(|e| anyhow!("{e}"))?;
+    runtime.set_memory_limit(8 * 1024 * 1024);
+    runtime.set_max_stack_size(256 * 1024);
+    let stop = Instant::now() + Duration::from_millis(60);
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > stop)));
+    let ctx = Context::full(&runtime).map_err(|e| anyhow!("{e}"))?;
+    ctx.with(|c| {
+        c.eval::<String, _>(src)
+            .catch(&c)
+            .map_err(|e| anyhow!("JS · {e}"))
+    })
+}
+fn compile(body: &str) -> Result<()> {
+    ensure!(body.len() <= 8192, "脚本过长");
+    js(&format!(
+        "new Function('ctx','deck','state',{}); 'ok'",
+        serde_json::to_string(body)?
+    ))?;
+    Ok(())
+}
+pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) -> Result<Plan> {
+    ensure!(index < 6, "未知按键");
+    if b.script.is_empty() {
+        parse(&b.key)?;
+        return Ok(Plan {
+            keys: vec![b.key.clone()],
+            note: String::new(),
+            state: state.clone(),
+        });
+    }
+    ensure!(b.script.len() <= 8192, "脚本过长");
+    let ctx = json!({"app":app,"profile":profile,"input":INPUTS[index],"delta":match index{3=> -1,5=>1,_=>0},"platform":std::env::consts::OS});
+    let code = format!(
+        r#"
+ (()=>{{
+ const state={state}, keys=[];
+ let note="";
+ const deck=Object.freeze({{
+   key(k){{if(keys.length>=12)throw Error("最多 12 个动作");keys.push(String(k))}},
+   media(k){{if(!["VolumeUp","VolumeDown","Mute","PlayPause","NextTrack","PrevTrack"].includes(k))throw Error("媒体键无效");this.key(k)}},
+   show(s){{note=String(s)}}
+ }});
+ const fn=new Function("ctx","deck","state", {});
+ const out=fn(Object.freeze({ctx}),deck,state);
+ if(out && typeof out.then==="function")throw Error("仅支持同步脚本");
+ return JSON.stringify({{keys,note,state}});
+ }})()"#,
+        serde_json::to_string(&b.script)?
+    );
+    let output = js(&code)?;
+    ensure!(output.len() < 16384, "脚本结果超长");
+    let result: Plan = serde_json::from_str(&output)?;
+    ensure!(
+        result.keys.len() <= 12
+            && result.note.len() <= 300
+            && result.state.is_object()
+            && result.state.to_string().len() <= 4096,
+        "脚本结果超出限制"
+    );
+    for key in &result.keys {
+        parse(key)?;
+    }
+    Ok(result)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn selection() {
+        let mut c = defaults();
+        c.validate().unwrap();
+        assert_eq!(
+            canonical(
+                r"C:\Program Files\WindowsApps\OpenAI.Codex_123\app\ChatGPT.exe",
+                ""
+            ),
+            "codex"
+        );
+        assert_eq!(canonical("ChatGPT.exe", ""), "chatgpt");
+        assert_eq!(c.select("Photoshop", "Camera Raw 18"), 2);
+        assert_eq!(c.select("Photoshop", "file.psd"), 3);
+        assert_eq!(c.select("firefox", "Codex"), 0);
+        assert_eq!(c.select("codex", ""), 1);
+        c.pinned = Some(0);
+        assert_eq!(c.select("codex", ""), 0);
+    }
+    fn check(script: &str) -> Result<Plan> {
+        plan(
+            &Binding {
+                label: String::new(),
+                key: String::new(),
+                script: script.into(),
+            },
+            "codex",
+            "Codex",
+            3,
+            &json!({}),
+        )
+    }
+    #[test]
+    fn sandbox() {
+        let p = check("state.n=ctx.delta;deck.key('Ctrl+Shift+Tab');deck.show(ctx.app)").unwrap();
+        assert_eq!(p.state["n"], -1);
+        assert_eq!(p.note, "codex");
+        assert_eq!(p.keys, ["Ctrl+Shift+Tab"]);
+        assert!(check("fetch('https://example.org')").is_err());
+        assert!(check("deck.key('F13')").is_err());
+        assert!(check("while(true){}").is_err());
+        assert!(check("for(let i=0;i<13;i++)deck.key('A')").is_err());
+    }
+}
