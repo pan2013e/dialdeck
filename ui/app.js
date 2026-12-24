@@ -1200,85 +1200,6 @@ function status() {
   );
   txt("setup", t("Device setup ↗", "设置设备 ↗"));
 }
-// Success means USB delivery. The firmware does not reliably report live lighting.
-let lastLight = null,
-  lightWaitUntil = 0,
-  lightTimer,
-  lightPending = false,
-  readOnly = true;
-function updateLightControls() {
-  clearTimeout(lightTimer);
-  if (dialogMode !== "device" || !$("backlight")) return;
-  const wait = Math.ceil((lightWaitUntil - performance.now()) / 1000);
-  const blocked = readOnly || !device.codes || lightPending || wait > 0;
-  for (const [id, mode] of [
-    ["turnOn", 1],
-    ["turnOff", 0],
-  ]) {
-    const el = $(id);
-    el.disabled = blocked;
-    el.classList.toggle("last", lastLight === mode);
-  }
-  let label = t("No command sent", "尚未发送指令");
-  if (lastLight !== null)
-    label =
-      t("Last sent · ", "上次发送 · ") +
-      (lastLight === 0
-        ? t("Off", "关灯")
-        : lastLight === 1
-          ? t("On", "开灯")
-          : t("Effect ", "灯效 ") + lastLight);
-  if (!device.codes) label = t("Offline", "未连接");
-  else if (readOnly) label = t("Preview only", "仅预览");
-  else if (lightPending) label = t("Sending…", "发送中…");
-  else if (wait > 0) {
-    label += " · " + wait + "s";
-    lightTimer = setTimeout(
-      updateLightControls,
-      Math.max(50, lightWaitUntil - performance.now() - (wait - 1) * 1000 + 10),
-    );
-  }
-  txt("lightState", label);
-}
-function requestLight(enabled) {
-  if (
-    readOnly ||
-    !device.codes ||
-    lightPending ||
-    dialogMode !== "device" ||
-    performance.now() < lightWaitUntil
-  )
-    return;
-  lightPending = true;
-  updateLightControls();
-  send("backlight", { enabled });
-}
-function lightControls() {
-  const box = document.createElement("div");
-  box.id = "backlight";
-  box.innerHTML =
-    '<div class="row"><strong id="lightTitle"></strong><small id="lightState" role="status"></small></div><div class="lightButtons"></div><p id="lightHint"></p>';
-  $("diagnostic").after(box);
-  txt("lightTitle", t("Key backlight", "按键背光"));
-  $("lightTitle").prepend(glyph("light"));
-  for (const [id, enabled, label, icon] of [
-    ["turnOn", true, t("Turn on", "开灯"), "light"],
-    ["turnOff", false, t("Turn off", "关灯"), "dark"],
-  ]) {
-    const b = button(label, () => requestLight(enabled));
-    b.id = id;
-    b.prepend(glyph(icon));
-    box.querySelector(".lightButtons").append(b);
-  }
-  txt(
-    "lightHint",
-    t(
-      "Experimental · Layer 1. On requests warm white. Changes may persist and obscure battery or connection indicators.",
-      "实验功能 · 第一层。开灯使用暖白色，设置可能持续生效并覆盖电量或连接指示。",
-    ),
-  );
-  updateLightControls();
-}
 function devices() {
   const btns = [
     button(t("Refresh", "重新检测"), () => {
@@ -1440,12 +1361,15 @@ window.receive = async (m) => {
     if (dialogMode === "welcome") welcome(+$("dialog").dataset.step);
   }
   if (m.lighting) {
+    if (m.lighting.palette) palette = structuredClone(m.lighting.palette);
     lastLight = m.lighting.mode;
     lightWaitUntil = performance.now() + m.lighting.wait;
     lightPending = false;
     updateLightControls();
     if (m.lightError) notice(m.lightError);
-    else if (m.manualLight && dialogMode !== "device")
+    else if (m.manualLight && dialogMode === "lights") {
+      notice(t("Palette sent", "配色已发送"));
+    } else if (m.manualLight && dialogMode !== "device")
       notice(
         lastLight
           ? t("Backlight on command sent", "已发送开灯指令")
@@ -1476,6 +1400,7 @@ window.receive = async (m) => {
         );
     }
     if (dialogMode === "device") devices();
+    if (dialogMode === "lights") updateLightControls();
     $("setup").disabled = $("device").disabled = false;
     if (device.changed) {
       if (device.error) devices();
@@ -1505,6 +1430,9 @@ window.receive = async (m) => {
       devices();
       if (!$("turnOn").disabled || !$("turnOff").disabled)
         throw Error("Lighting enabled in self-test");
+      editLights();
+      if (!$("applyRGB").disabled || $("zones").children.length !== 3)
+        throw Error("Invalid RGB controls");
       closeDialog();
       zh = original;
       language();
@@ -1635,7 +1563,14 @@ window.receive = async (m) => {
     txt(
       "preview",
       [
-        p.led != null ? "LED " + p.led + (profile().lighting ? "" : " 🔒") : "",
+        p.rgb
+          ? p.rgb
+              .map((rgb, i) => (rgb ? i + 1 + " · " + colorText(rgb) : ""))
+              .filter(Boolean)
+              .join("  ") + (profile().lighting ? "" : " 🔒")
+          : p.led != null
+            ? "LED " + p.led + (profile().lighting ? "" : " 🔒")
+            : "",
         p.http
           ? "HTTP " + JSON.stringify(p.http) + (profile().port ? "" : " 🔒")
           : "",

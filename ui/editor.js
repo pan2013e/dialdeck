@@ -96,6 +96,13 @@ const api = [
     "向已授权的本地端口发送一个 JSON 事件，仅限匹配的应用。无返回值。",
   ],
   [
+    "rgb",
+    "rgb(key: 1 | 2 | 3 | 'all', hex: string | null)",
+    "rgb(${1}, '${#0088FF}')",
+    "Set one key or all to #RRGGBB. null turns a key off. Requires per-app lighting permission.",
+    "按键 1–3 或 all。颜色为 #RRGGBB，null 关灯。需要应用灯光权限。",
+  ],
+  [
     "led",
     "led(mode: number)",
     "led(${1})",

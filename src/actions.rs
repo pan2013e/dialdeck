@@ -372,13 +372,14 @@ pub struct Plan {
     pub note: String,
     pub state: Value,
     pub led: Option<u8>,
+    pub rgb: Option<crate::lighting::Patch>,
     pub http: Option<Value>,
 }
 
 pub fn authorize(p: &Profile, index: usize, app: &str, title: &str, plan: &Plan) -> Result<()> {
     let specific = index > 0 && !p.disabled && matches(app, &p.app) && matches(title, &p.title);
     ensure!(
-        plan.led.is_none() || specific && p.lighting,
+        (plan.led.is_none() && plan.rgb.is_none()) || specific && p.lighting,
         "LED permission required on a matching app profile"
     );
     ensure!(
@@ -418,6 +419,7 @@ pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) 
         return Ok(Plan {
             steps: vec![Step::Key(b.key.clone())],
             led: None,
+            rgb: None,
             http: None,
             note: String::new(),
             state: state.clone(),
@@ -459,6 +461,12 @@ pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) 
         }
     }
     ensure!(result.led.is_none_or(|n| n <= 5), "Invalid LED mode");
+    if let Some(rgb) = result.rgb {
+        ensure!(
+            result.led == Some(1) && rgb.iter().any(Option::is_some),
+            "Invalid RGB action"
+        );
+    }
     if let Some(h) = &result.http {
         ensure!(
             h.to_string().len() <= 4096
@@ -611,6 +619,22 @@ mod tests {
             3,
             &json!({}),
         )
+    }
+    #[test]
+    fn rgb_patch_requires_permission_and_merges_once() {
+        let cmd = check("deck.rgb(1, '#ff8000'); deck.rgb(3, null)").unwrap();
+        assert_eq!(cmd.rgb, Some([Some([255, 128, 0]), None, Some([0; 3])]));
+        assert_eq!(cmd.led, Some(1));
+        let mut c = catalog();
+        assert!(authorize(&c.profiles[1], 1, "codex", "", &cmd).is_err());
+        c.profiles[1].lighting = true;
+        assert!(authorize(&c.profiles[1], 1, "codex", "", &cmd).is_ok());
+        let all = check("deck.rgb('all', '#0180FE')").unwrap();
+        assert_eq!(all.rgb, Some([Some([1, 128, 254]); 3]));
+        assert!(check("deck.rgb(4, '#ffffff')").is_err());
+        assert!(check("deck.rgb(1, 'red')").is_err());
+        assert!(check("deck.led(0);deck.rgb(1,null)").is_err());
+        assert!(check("deck.rgb(1,null);deck.led(0)").is_err());
     }
     #[test]
     fn sandbox() {

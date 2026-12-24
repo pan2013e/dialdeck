@@ -4,6 +4,7 @@
   const steps = [];
   let note = "",
     led = null,
+    rgb = null,
     http = null;
   const add = (kind, value) => {
     if (steps.length >= 12) throw Error("At most 12 actions");
@@ -72,7 +73,17 @@
       if (http) throw Error("Only one HTTP event per trigger");
       http = { event, data };
     },
+    rgb(key,hex){
+      if(led!==null && rgb===null)throw Error("Use either led or rgb");
+      if(key!=="all" && (!Number.isInteger(key)||key<1||key>3))throw Error("RGB key: 1, 2, 3 or all");
+      if(hex!==null && (typeof hex!=="string"||!/^#[0-9a-f]{6}$/i.test(hex)))throw Error("RGB: #RRGGBB or null");
+      const value=hex===null?[0,0,0]:[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+      led=1;
+      rgb??=[null,null,null];
+      if(key==="all")rgb.fill(value);else rgb[key-1]=value;
+    },
     led(mode) {
+      if(rgb!==null)throw Error("Use either led or rgb");
       if (!Number.isInteger(mode) || mode < 0 || mode > 5)
         throw Error("LED mode: 0–5");
       led = mode;
@@ -85,5 +96,5 @@
   );
   if (out && typeof out.then === "function")
     throw Error("Synchronous scripts only");
-  return JSON.stringify({ steps, note, state, led, http });
+  return JSON.stringify({ steps, note, state, led, rgb, http });
 };

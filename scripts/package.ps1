@@ -3,7 +3,7 @@ param([string]$Destination)
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v025' }
+    if (-not $Destination) { $Destination = Join-Path $PWD 'dist\v026' }
     cargo build --release --locked
     if ($LASTEXITCODE) {throw 'Build failed'}
     $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-gnu | ConvertFrom-Json
@@ -36,7 +36,7 @@ try {
         $result = Get-Content -Raw -Encoding UTF8 target\selftest\smoke.txt | ConvertFrom-Json
         if ([Math]::Abs($result.width - $width) -gt 1 -or $result.actions -ne 6 -or
             $result.editorHeight -lt 110 -or $result.selectable -ne 'none' -or
-            $result.overflow -or $result.alignmentError -gt 0.5 -or $result.templates -ne 16 -or !$result.autosaved -or $result.docs -lt 15 -or
+            $result.overflow -or $result.alignmentError -gt 0.5 -or $result.templates -ne 16 -or !$result.autosaved -or $result.docs -lt 16 -or
             $result.preview.steps[0].value -ne 'Ctrl+Shift+G') {
             throw "App smoke test failed at width $width"
         }

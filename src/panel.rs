@@ -82,6 +82,7 @@ pub fn open(
         .replace("/*PREFERENCE*/", theme_name(theme))
         .replace("/*LIBRARY*/", include_str!("../ui/library.js"))
         .replace("/*ICONS*/", include_str!("../ui/icons.js"))
+        .replace("/*LIGHTS*/", include_str!("../ui/lights.js"))
         .replace("/*LOGIC*/", include_str!("../ui/app.js"))
         .replace("/*MENUS*/", include_str!("../ui/menus.js"));
     let wv = WebViewBuilder::new_with_web_context(context)

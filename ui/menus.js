@@ -120,11 +120,14 @@ function commandsFor(target) {
   if (target.closest("#device,#setup")) {
     return [
       [t("Device settings", "设备设置"), devices, "rules"],
+      [t("Key lighting", "逐键调色"), editLights, "palette"],
       [t("Refresh device", "刷新设备"), () => send("read"), "reset"],
     ];
   }
   if (
-    target.closest("#code, input:not([type=checkbox]), #docs code, #scripts")
+    target.closest(
+      "#code, input:not([type=checkbox],[type=range],[type=color]), #docs code, #scripts",
+    )
   ) {
     const text = target.closest("input");
     const code = target.closest("#code");

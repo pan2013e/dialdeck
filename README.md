@@ -98,13 +98,17 @@ Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, fir
 
 ### Backlight
 
-Click **Mini 3 + 1 → Key backlight** to send **Turn on** (warm white, mode 1) or **Turn off** (mode 0). Both target layer 1 over USB. The UI shows the last command sent, not a reported hardware state. Allow five seconds between changes. This experimental command may persist and mask connection and battery indicators. The restore button only restores key assignments.
+Click **Mini 3 + 1** for master power or **Colors**. The three tiles follow left-to-right order on the tested pad. Select one to change its power, color or brightness. Use the color picker, a swatch or #RRGGBB. **Match all** copies this key's color, brightness and enabled state. **Adjust all brightness levels together** changes only the levels. Click **Apply** to send a single layer-1 update via USB.
+
+![Per-key RGB and brightness](docs/screenshots/en-rgb.webp)
+
+Brightness scales each RGB channel linearly, so the slider indicates a percentage of the selected color, not measured luminance. Master Off retains your palette. Master On reuses it, relighting all keys if none were lit. Successful manual updates save the palette in backlight.json on this computer. Reopening and reconnecting never replay it. No reliable live readback is available. Allow five seconds between commands. Restore only affects key assignments.
 
 ![First-layer backlight controls](docs/screenshots/en-light.webp)
 
 No lighting writes occur on launch, detection, preview, switching apps, exit or Everyday actions. Script-based lighting still requires explicit per-app permission. Disabling permission prevents further script writes and does not restore the previous effect. No reliable lighting readback or factory reset is available on this model.
 
-Protocol references for related hardware: [WonKey mode framing](https://github.com/wimpysworld/WonKey/blob/main/internal/ch57/actions.go) and [K8850 RGB reports](https://github.com/kriomant/ch57x-keyboard-tool/pull/175). The visible effect on this three-key variant is unverified.
+Protocol references for related hardware: [WonKey mode framing](https://github.com/wimpysworld/WonKey/blob/main/internal/ch57/actions.go) and [K8850 RGB reports](https://github.com/kriomant/ch57x-keyboard-tool/pull/175). On the tested three-key unit, two distinct color patterns confirmed that the first three RGB triplets map to keys 1–3. Changing the remaining 14 positions did not reveal any additional controllable lights. The green USB indicator did not follow the backlight. A separate row of three indicators responds to the physical selector and likely shows the hardware layer. No independent command for that row, the USB indicator or any lighting beneath the knob has been confirmed.
 
 Windows uses Raw Input to filter for this pad. F13–F18 can also reach other apps. macOS and Linux X11 use global shortcuts from any keyboard. macOS may require Accessibility, Input Monitoring and window metadata permissions. Linux requires access to the device's hidraw node and a file portal for dialogs. Native Wayland is unsupported. The desktop shortcuts do not read agent conversations or approve requests.
 
@@ -135,11 +139,15 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
 
-**按键背光**　点击左上角的「Mini 3 + 1」，选择「开灯」或「关灯」。开灯请求暖白色常亮，关灯请求熄灭，均只针对第一层。命令间隔 5 秒。界面显示上次发送的命令，无法读取实际亮灭状态。切换应用、重连和启动均不会自动写灯。脚本灯效仍需单独授权。
+**按键背光**　点击左上角「Mini 3 + 1」开灯、关灯或进入「逐键调色」。三个按键按实测的从左到右顺序排列。选中一个键，使用独立开关、色块、取色器或十六进制颜色值。调整亮度滑块时只更新预览，点击「应用」才向第一层写入。两次发送间隔至少 5 秒。
 
-![设备设置里的开灯和关灯按钮](docs/screenshots/zh-light.webp)
+![设备面板](docs/screenshots/zh-light.webp)
 
-灯效可能持久化，可能遮盖连接和电量提示。需要保留这些提示时，请保持原样。「恢复原始键位」不恢复灯光。此型号暂未实测亮灭效果，也没有可靠的原厂灯效恢复指令。
+![按键颜色、独立开关与亮度](docs/screenshots/zh-rgb.webp)
+
+「同步到全部」复制所选键的颜色、亮度和开关；勾选「同时调节全部亮度」后，滑块只同步亮度，保留各键颜色。亮度通过线性缩放 RGB 实现，并非实测光照强度。关灯会保留配色，开灯复用配色，若三键全暗则重新点亮。手动应用的配色记录在本机 backlight.json。启动、重连均不重写灯光。「恢复原始键位」只恢复映射。
+
+三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。若切换后快捷键失效，请回到设为 F13–F18 的第一层。
 
 **检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。有效编辑会自动保存，切到目标应用即可触发。快捷键或脚本无效时，仍执行上一次有效配置。关闭窗口后可驻留托盘。若无反应，请检查当前层、F13–F18 输出、是否暂停和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
 

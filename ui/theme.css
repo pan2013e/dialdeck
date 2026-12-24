@@ -473,3 +473,227 @@ aside {
 .device #content > .row:last-child {
   margin-top: 15px;
 }
+/* Backlight editor */
+#backlight .lightButtons {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#backlight .lightButtons button {
+  padding-inline: 6px;
+  gap: 5px;
+}
+#zones {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 19px 0 16px;
+}
+.keylight {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 4px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  white-space: normal;
+}
+.keylight[aria-pressed="true"],
+[data-theme="dark"] dialog.lights .keylight[aria-pressed="true"] {
+  border-color: #86b357;
+  box-shadow: 0 0 0 2px #85b95555;
+  background: var(--soft);
+}
+.keylight:before {
+  content: "";
+  width: 37px;
+  height: 34px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--rgb) calc(100% * var(--level)), #171e1b);
+  box-shadow:
+    0 3px 0 #25392c77,
+    inset 0 1px 2px #ffffff80,
+    0 0 16px
+      color-mix(in srgb, var(--rgb) calc(var(--level) * 45%), transparent);
+  border: 1px solid #28443325;
+}
+.keylight.unlit:before {
+  background: #343b39;
+  box-shadow: 0 3px #1114;
+}
+.keylight b {
+  font-size: 14px;
+  margin-top: 4px;
+}
+.keylight small {
+  font:
+    12px Consolas,
+    monospace;
+}
+.zoneHeading {
+  min-height: 30px;
+  padding: 0 1px;
+}
+.switch {
+  position: relative;
+  margin: 0;
+  cursor: pointer;
+}
+.switch input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.switch span {
+  display: block;
+  background: #808d85;
+  width: 38px;
+  height: 22px;
+  border-radius: 12px;
+  padding: 3px;
+  pointer-events: none;
+}
+.switch span:after {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0003;
+}
+.switch input:checked + span {
+  background: #609536;
+}
+.switch input:checked + span:after {
+  transform: translateX(16px);
+}
+.switch input:focus-visible + span {
+  outline: 2px solid #8fbe57;
+  outline-offset: 3px;
+}
+#colorRow {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  gap: 9px;
+  margin: 10px 0 15px;
+}
+#zoneColor {
+  padding: 3px;
+  cursor: pointer;
+  height: 40px;
+}
+#zoneColor::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+#zoneColor::-webkit-color-swatch {
+  border: none;
+  border-radius: 5px;
+}
+#zoneHex {
+  font:
+    15px/1.4 Consolas,
+    monospace;
+  padding: 7px 11px;
+}
+#zoneHex[aria-invalid="true"] {
+  border-color: #e67361;
+}
+#swatches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 0 4px;
+}
+#swatches button,
+[data-theme="dark"] dialog.lights #swatches button {
+  padding: 0;
+  width: 26px;
+  aspect-ratio: 1;
+  background: var(--rgb);
+  border: 1px solid #757a7640;
+  border-radius: 50%;
+}
+#swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.levelRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 45px;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 12px;
+}
+.levelRow label {
+  margin: 0;
+}
+#zoneLevel {
+  padding: 0;
+  accent-color: #79a84c;
+  cursor: pointer;
+}
+#percent {
+  text-align: right;
+  font:
+    14px Consolas,
+    monospace;
+}
+#ledNote {
+  font-size: 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.lights #applyRGB {
+  min-width: 94px;
+}
+.lights #lightState {
+  max-width: 50%;
+}
+.lights #content > .row:last-child {
+  margin-top: 16px;
+}
+@media (max-height: 690px) {
+  dialog.lights {
+    padding: 17px 22px;
+  }
+  #zones {
+    margin: 12px 0;
+  }
+  .keylight {
+    padding-block: 9px;
+  }
+}
+
+.linkLevels {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 14px;
+  font-size: 12px;
+}
+.linkLevels input[type="checkbox"] {
+  margin: 0;
+}
+#colorRow input[type="color"]::-moz-color-swatch {
+  border: none;
+  border-radius: 5px;
+}
+#ledNote {
+  line-height: 1.5;
+}
+#zoneEnabled {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+#swatches button {
+  min-width: 0;
+}
+.lights .row:last-child button.solid {
+  margin: 0;
+}

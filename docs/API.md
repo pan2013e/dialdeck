@@ -36,6 +36,7 @@ Each press or detent runs a synchronous function body with `ctx`, `deck` and `st
 | `deck.agent(action)` | Translate an app-specific action to its desktop chord. 调用前台 Agent 的快捷键 |
 | `deck.show(message)` | Last message wins, 300 bytes. 更新底栏状态 |
 | `deck.http(event, data = {})` | One local JSON event, no response access. 单次本机事件 |
+| `deck.rgb(key, hex)` | 1, 2, 3 or "all". #RRGGBB or null. 逐键设色，null 关灯 |
 | `deck.led(mode)` | Experimental mode 0–5. Explicit permission only. 实验灯效，必须按应用授权 |
 
 Modifiers are Ctrl, Alt, Shift, Cmd, Win, Meta, Super, Option and Mod. Mod means Cmd on macOS and Ctrl elsewhere. Separate components with + and put one key last. Use A–Z, 0–9, F1–F12, Tab, Space, Enter, Escape, Backspace, Delete, Left, Right, Up, Down, PageUp, PageDown, Home, End, BracketLeft, BracketRight, Minus, Equal, Comma, Period, Slash, Backslash, Semicolon, Quote or Backquote. F13–F18 are reserved as inputs. Keyboard layout and application shortcuts matter.
@@ -91,9 +92,23 @@ deck.http("focus", { input: ctx.input })
 
 ### Lighting · 灯光
 
-The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests a warm white backlight. Other modes depend on firmware. Manual and scripted writes share a five-second cooldown. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. These commands have not been optically verified on this unit.
+The device panel has separate manual on/off commands. For scripts, only a matching non-default profile with explicit lighting permission may send a command. Mode 0 requests off, mode 1 requests the last palette. Other modes depend on firmware. Manual and scripted writes share a five-second cooldown. The effect may persist and obscure battery or connectivity indicators. There is no reliable readback or automatic restoration. Static mode and individual RGB channels were checked on a 3-key kind-11 pad.
 
-设备面板可手动开关。脚本调用仍要求命中非日常配置并明确授权。模式 0 请求关灯，模式 1 请求暖白常亮，其余模式依赖固件。手动操作和脚本共用 5 秒间隔。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。此型号的实际亮灭效果尚未验证。
+设备面板可手动开关。脚本调用仍要求命中非日常配置并明确授权。模式 0 请求关灯，模式 1 使用最近配色，其余模式依赖固件。手动操作和脚本共用 5 秒间隔。灯效可能持续并覆盖电量、连接提示，无法可靠回读或自动恢复。实测三键版支持常亮和逐键 RGB。
+
+Set an individual key to a color at 100% of its RGB value or turn it off with null. Multiple calls are merged into one update. Later calls on the same key win. Other keys retain their last known palette values. Do not combine deck.led and deck.rgb in one script. The same lighting permission and five-second cooldown apply. Script changes are held in memory. The UI shows the last known palette, not live firmware readback.
+
+每个颜色使用原始 RGB 值，设置后该键的亮度为 100%。null 关闭对应键。多次调用会合为一条指令，同一键最后一次有效，没指定的按键保留软件已知配色。不能和 deck.led 混用。脚本修改只在内存中保持，仍需匹配非日常配置、授权灯光、遵守 5 秒冷却。试运行不写设备。
+
+```js
+deck.rgb(1, "#00606C")
+deck.rgb(2, null)
+deck.rgb(3, "#000091")
+```
+
+```js
+deck.rgb("all", "#807058")
+```
 
 ```js
 // Optional only · 仅在接受上述影响时使用

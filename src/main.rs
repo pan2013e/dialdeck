@@ -6,6 +6,8 @@ mod foreground;
 use foreground::active as get_active;
 mod hook;
 mod input;
+mod lighting;
+use lighting::Palette;
 mod panel;
 mod transfer;
 use actions::{Binding, Config};
@@ -38,7 +40,7 @@ enum EventMsg {
     #[cfg(not(windows))]
     Key(u8, bool, Instant),
     Device(Value),
-    Light(Result<u8, String>),
+    Light(Result<(u8, Palette), String>),
     Refresh,
     Show,
     Exit,
@@ -103,6 +105,7 @@ fn chinese(pref: &str) -> bool {
 struct App {
     last_light: Option<Instant>,
     light_mode: Option<u8>,
+    palette: Palette,
     light_pending: bool,
     device_ready: bool,
     last_hook: Option<Instant>,
@@ -151,7 +154,7 @@ impl App {
                 .saturating_sub(at.elapsed())
                 .as_millis()
         });
-        json!({"mode": self.light_mode, "wait": wait_ms})
+        json!({"mode": self.light_mode, "wait": wait_ms, "palette": self.palette})
     }
 
     fn reserve_light(&mut self) -> Result<()> {
@@ -172,6 +175,14 @@ impl App {
             "未检测到 514C:8850，请用 USB 连接"
         );
         let enabled = req["enabled"].as_bool().context("Expected on/off")?;
+        let mut palette = self.palette;
+        if enabled {
+            palette = match req.get("palette") {
+                Some(value) => serde_json::from_value(value.clone())?,
+                None => palette.power_on(),
+            };
+            palette.validate()?;
+        }
         self.reserve_light()?;
         self.busy = true;
         // No binding transaction is in progress. Keep input processing active.
@@ -179,8 +190,8 @@ impl App {
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
             let mode = u8::from(enabled);
-            let result = device::set_effect(mode)
-                .map(|()| mode)
+            let result = device::set_effect(mode, palette)
+                .map(|()| (mode, palette))
                 .map_err(|e| format!("{e:#}"));
             let _ = proxy.send_event(EventMsg::Light(result));
         });
@@ -348,6 +359,7 @@ impl App {
                     note: String::new(),
                     state: json!({}),
                     led: None,
+                    rgb: None,
                     http: None,
                 })?;
             }
@@ -506,9 +518,15 @@ impl App {
         if let Some(mode) = plan.led {
             self.reserve_light()?;
             self.light_mode = None;
-            let result = device::set_effect(mode);
+            let palette = plan
+                .rgb
+                .map_or(self.palette, |patch| self.palette.with_patch(patch));
+            let result = device::set_effect(mode, palette);
             if result.is_ok() {
-                self.light_mode = Some(mode)
+                self.light_mode = Some(mode);
+                if mode == 1 {
+                    self.palette = palette;
+                }
             }
             emit(web, json!({"lighting":self.light_status()}));
             result?;
@@ -710,6 +728,7 @@ fn main() -> Result<()> {
     let mut app = App {
         last_light: None,
         light_mode: None,
+        palette: Palette::load(&dir),
         light_pending: false,
         device_ready: false,
         last_hook: None,
@@ -805,12 +824,32 @@ fn main() -> Result<()> {
                 EventMsg::Light(result) => {
                     app.busy = false;
                     app.light_pending = false;
-                    app.light_mode = result.as_ref().ok().copied();
+                    app.light_mode = result.as_ref().ok().map(|(mode, p)| {
+                        if p.0.iter().all(|z| z.rgb() == [0; 3]) {
+                            0
+                        } else {
+                            *mode
+                        }
+                    });
+                    let mut err = result.as_ref().err().cloned();
+                    if let Ok((1, palette)) = result {
+                        app.palette = palette;
+                        if let Err(e) = palette.save(&app.dir) {
+                            err = Some(format!(
+                                "{} · {e}",
+                                if chinese(&app.config.language) {
+                                    "指令已发出，但配色未保存"
+                                } else {
+                                    "Command sent but palette not saved"
+                                }
+                            ));
+                        }
+                    }
                     emit(
                         &web,
                         json!({
                             "lighting": app.light_status(),
-                            "lightError": result.err(),
+                            "lightError": err,
                             "manualLight": true
                         }),
                     );
