@@ -2,59 +2,71 @@
 let copiedBinding = null;
 function dismissMenu() {
   $("contextMenu")?.remove();
+  $("profileMenu").setAttribute("aria-expanded", "false");
+}
+function profileCommands(index) {
+  const p = config.profiles[index];
+  const selectTarget = () => {
+    if (index !== pi) choose(index);
+  };
+  const options = [];
+  if (index !== pi)
+    options.push([t("Open profile", "打开配置"), selectTarget, "app"]);
+  if (index) {
+    options.push([
+      t("Matching rules…", "匹配规则…"),
+      () => {
+        selectTarget();
+        rules(false);
+      },
+      "rules",
+    ]);
+    options.push([
+      t("App lighting…", "应用灯光…"),
+      wirelessOnly() ? null : () => editLights(index),
+      "palette",
+    ]);
+    options.push(null, [
+      p.disabled
+        ? t("Restore custom mapping", "恢复独立映射")
+        : t("Use Everyday for this app", "改用日常映射"),
+      () => toggleProfile(index),
+      p.disabled ? "key" : "home",
+    ]);
+  }
+  if (!p.disabled && config.pinned !== index)
+    options.push([
+      t("Pin this profile", "固定使用此配置"),
+      () => {
+        selectTarget();
+        setMode(index);
+      },
+      "pin",
+    ]);
+  if (config.pinned === index)
+    options.push([
+      t("Unpin and switch automatically", "取消固定，自动切换"),
+      () => setMode(null),
+      "reset",
+    ]);
+  options.push(null, [
+    t("Reset all six actions…", "重置全部动作…"),
+    () => resetActions(index),
+    "reset",
+  ]);
+  if (index)
+    options.push([
+      t("Delete profile…", "删除配置…"),
+      () => removeProfile(index),
+      "trash",
+      "danger",
+    ]);
+  return options;
 }
 function commandsFor(target) {
   const navItem = target.closest("#nav button");
-  if (navItem) {
-    const index = [...$("nav").children].indexOf(navItem),
-      p = config.profiles[index];
-    const pick = () => choose(index);
-    const options = [[t("Edit controls", "编辑动作"), pick, "key"]];
-    if (index)
-      options.push([
-        t("Matching rules", "匹配规则"),
-        () => {
-          pick();
-          rules(false);
-        },
-        "rules",
-      ]);
-    if (index)
-      options.push([
-        t("App lighting", "应用灯光"),
-        wirelessOnly() ? null : () => editLights(index),
-        "palette",
-      ]);
-    if (!p.disabled)
-      options.push([
-        t("Pin this profile", "固定此配置"),
-        () => {
-          pick();
-          setMode(index);
-        },
-        "press",
-      ]);
-    if (config.pinned !== null)
-      options.push([
-        t("Automatic switching", "恢复自动切换"),
-        () => setMode(null),
-        "reset",
-      ]);
-    if (index)
-      options.push([
-        p.disabled ? t("Enable", "启用此配置") : t("Use Everyday", "使用日常"),
-        () => toggleProfile(index),
-        "home",
-      ]);
-    if (index)
-      options.push([
-        t("Delete profile", "删除配置"),
-        () => removeProfile(index),
-        "trash",
-        "danger",
-      ]);
-    return options;
-  }
+  if (navItem) return profileCommands([...$("nav").children].indexOf(navItem));
+  if (target.closest("main>header")) return profileCommands(pi);
   const control = target.closest("#list button,.board button");
   if (control) {
     const index =
@@ -91,32 +103,17 @@ function commandsFor(target) {
         "paste",
       ],
       [
-        t("Test without sending", "试运行"),
+        t("Preview action", "试运行动作"),
         () => {
           select(index);
           $("test").click();
         },
         "play",
       ],
+      null,
       [
-        t("Reset this action", "重置此动作"),
-        () =>
-          openDialog(t("Reset this action?", "重置此动作？"), "", [
-            cancel(),
-            button(
-              t("Reset", "重置"),
-              () => {
-                profile().bindings[index] = structuredClone(
-                  (library.find((p) => p.name === profile().name) || base[0])
-                    .bindings[index],
-                );
-                closeDialog();
-                select(index);
-                changed();
-              },
-              "danger",
-            ),
-          ]),
+        t("Reset action…", "重置此动作…"),
+        () => resetActions(pi, index),
         "reset",
       ],
     ];
@@ -131,8 +128,8 @@ function commandsFor(target) {
         wirelessOnly() ? null : () => editLights(),
         "palette",
       ],
-      [t("Key guide", "实体按键指南"), padGuide, "key"],
-      [t("Refresh device", "刷新设备"), () => send("read"), "reset"],
+      [t("Test keys", "按键检测"), padGuide, "key"],
+      [t("Check connection", "重新检测"), () => send("read"), "reset"],
     ];
   }
   if (
@@ -157,7 +154,11 @@ function commandsFor(target) {
             const sel = window.getSelection();
             sel.removeAllRanges();
             sel.addRange(range);
-            document.execCommand("copy");
+            try {
+              document.execCommand("copy");
+            } finally {
+              sel.removeAllRanges();
+            }
           },
           "copy",
         ],
@@ -173,48 +174,80 @@ function commandsFor(target) {
   }
   return [];
 }
+function openMenu(target, x, y, keyboard = false) {
+  hideHint();
+  dismissMenu();
+  if (!config) return;
+  const options = commandsFor(target);
+  if (!options.length) return;
+  const menu = document.createElement("div");
+  menu.id = "contextMenu";
+  menu.role = "menu";
+  menu.onmousedown = (e) => e.preventDefault();
+  const profileItem = target.closest("#nav button");
+  if (profileItem || target.closest("main>header")) {
+    const label = document.createElement("div");
+    label.className = "menuTitle";
+    label.textContent = profileItem ? profileItem.title : name(profile().name);
+    menu.append(label);
+    menu.ariaLabel = label.textContent;
+  }
+  for (const option of options) {
+    if (!option) {
+      menu.append(document.createElement("hr"));
+      continue;
+    }
+    const [label, action, icon, cls] = option;
+    const item = button(
+      label,
+      () => {
+        dismissMenu();
+        action?.();
+      },
+      cls,
+    );
+    item.role = "menuitem";
+    item.disabled = !action;
+    item.tabIndex = -1;
+    item.prepend(glyph(icon));
+    menu.append(item);
+  }
+  ($("dialog").open ? $("dialog") : document.body).append(menu);
+  const rect = target.getBoundingClientRect();
+  const more = target.closest("#profileMenu");
+  const left = x ?? (more ? rect.right - menu.offsetWidth : rect.left);
+  const top = y ?? rect.bottom + 5;
+  menu.style.left =
+    Math.max(6, Math.min(left, innerWidth - menu.offsetWidth - 7)) + "px";
+  menu.style.top =
+    Math.max(6, Math.min(top, innerHeight - menu.offsetHeight - 7)) + "px";
+  if (more) $("profileMenu").setAttribute("aria-expanded", "true");
+  if (keyboard)
+    menu.querySelector("button:enabled")?.focus({ preventScroll: true });
+}
+$("profileMenu").onclick = (e) => {
+  if ($("contextMenu")) dismissMenu();
+  else openMenu($("profileMenu"), null, null, e.detail === 0);
+};
 document.addEventListener(
   "contextmenu",
   (event) => {
     event.preventDefault();
     event.stopPropagation();
-    dismissMenu();
-    if (!config) return;
-    const options = commandsFor(event.target);
-    if (!options.length) return;
-    const menu = document.createElement("div");
-    menu.id = "contextMenu";
-    menu.role = "menu";
-    menu.onmousedown = (e) => e.preventDefault();
-    for (const [label, action, icon, cls] of options) {
-      const item = button(
-        label,
-        () => {
-          dismissMenu();
-          action?.();
-        },
-        cls,
-      );
-      item.role = "menuitem";
-      item.disabled = !action;
-      item.prepend(glyph(icon));
-      menu.append(item);
-    }
-    ($("dialog").open ? $("dialog") : document.body).append(menu);
-    const bounds = event.target.getBoundingClientRect();
-    const x = event.clientX || bounds.left,
-      y = event.clientY || bounds.bottom;
-    menu.style.left =
-      Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 7)) + "px";
-    menu.style.top =
-      Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 7)) + "px";
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    openMenu(
+      event.target,
+      keyboard ? null : event.clientX,
+      keyboard ? null : event.clientY,
+      keyboard,
+    );
   },
   true,
 );
 document.addEventListener(
   "pointerdown",
   (e) => {
-    if (!e.target.closest("#contextMenu")) dismissMenu();
+    if (!e.target.closest("#contextMenu,#profileMenu")) dismissMenu();
   },
   true,
 );
@@ -238,7 +271,9 @@ document.addEventListener(
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopImmediatePropagation();
+      const restore = $("profileMenu").getAttribute("aria-expanded") === "true";
       dismissMenu();
+      if (restore) $("profileMenu").focus();
     } else if (e.key !== "Enter" && e.key !== " ") dismissMenu();
   },
   true,

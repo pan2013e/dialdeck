@@ -43,7 +43,7 @@ enum EventMsg {
     Key(u8, bool, Instant),
     Device(Value, device::LayerMap),
     Light(Result<(u8, Palette), String>, bool),
-    Wireless(u64),
+    Wireless((u64, Option<u8>)),
     Refresh,
     Show,
     Exit,
@@ -126,6 +126,7 @@ struct App {
     recent_layers: u8,
     letters: Arc<AtomicU32>,
     wireless: Arc<AtomicU64>,
+    battery: Option<u8>,
     codes: Vec<u8>,
     gate: debounce::Debounce,
     chords: [input::Chord; 2],
@@ -154,6 +155,7 @@ impl App {
                 "selection":self.selection,
                 "lighting":self.light_status(),
                 "bluetooth":self.wireless.load(Ordering::Relaxed)!=0,
+                "battery":self.battery,
                 "demo":self.demo,
                 "smoke": self.smoke
             }),
@@ -764,10 +766,12 @@ fn main() -> Result<()> {
         let paired = wireless.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let signal = wake.clone();
+        let mut source = input::SourceCache::default();
         builder.with_msg_hook(move |ptr| {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_INPUT_DEVICE_CHANGE};
             // SAFETY: the hook receives a valid borrowed MSG during dispatch.
             if unsafe { (*ptr.cast::<MSG>()).message } == WM_INPUT_DEVICE_CHANGE {
+                source = Default::default();
                 let _ = signal.try_send(());
             }
             // SAFETY: callback receives the current MSG from the native Windows loop.
@@ -777,6 +781,7 @@ fn main() -> Result<()> {
                     flag.load(Ordering::Relaxed),
                     guide.load(Ordering::Relaxed),
                     paired.load(Ordering::Relaxed),
+                    &mut source,
                 )
             } {
                 let _ = tx.send((ev, Instant::now()));
@@ -884,6 +889,7 @@ fn main() -> Result<()> {
         cal,
         letters,
         wireless,
+        battery: None,
         layers: Default::default(),
         recent_layers: 0,
         inspecting: false,
@@ -965,13 +971,20 @@ fn main() -> Result<()> {
                         info(&web, &std::mem::take(&mut warning))
                     }
                 }
-                EventMsg::Wireless(address) => {
-                    app.wireless.store(address, Ordering::Relaxed);
+                EventMsg::Wireless((address, battery)) => {
+                    app.battery = battery;
+                    if app.wireless.swap(address, Ordering::Relaxed) == address {
+                        emit(&web, json!({"battery":battery}));
+                        return;
+                    }
                     app.gate = Default::default();
                     app.chords = Default::default();
                     app.chord_focus = Default::default();
                     app.recent_layers = 0;
-                    emit(&web, json!({"bluetooth":address!=0,"layers":0}));
+                    emit(
+                        &web,
+                        json!({"bluetooth":address!=0,"layers":0,"battery":battery}),
+                    );
                 }
                 EventMsg::Refresh => {
                     if app.busy {
@@ -1100,7 +1113,7 @@ fn main() -> Result<()> {
                         std::process::exit(2)
                     }
                     tick =
-                        Instant::now() + Duration::from_millis(if app.visible { 180 } else { 600 });
+                        Instant::now() + Duration::from_millis(if app.visible { 125 } else { 400 });
                     *flow = ControlFlow::WaitUntil(tick);
                     if app.dir.join("show").is_file() {
                         let _ = fs::remove_file(app.dir.join("show"));
@@ -1152,4 +1165,60 @@ fn main() -> Result<()> {
             _ => {}
         }
     })
+}
+
+// Manual benchmark. No hardware writes, key injection or network calls.
+#[cfg(test)]
+mod timings {
+    use super::*;
+    use std::hint::black_box;
+
+    fn sample<T>(name: &str, n: usize, mut task: impl FnMut() -> T) {
+        for _ in 0..20 {
+            black_box(task());
+        }
+        let mut times = Vec::with_capacity(n);
+        for _ in 0..n {
+            let start = Instant::now();
+            black_box(task());
+            times.push(start.elapsed().as_nanos());
+        }
+        times.sort_unstable();
+        println!(
+            "{name} n={n} median={} ns p95={} ns",
+            times[n / 2],
+            times[n * 95 / 100]
+        );
+    }
+
+    #[test]
+    #[ignore = "local performance check with a desktop session"]
+    fn dispatch_latency() {
+        let cfg = actions::catalog();
+        let title = "Workspace";
+        let app = "codex";
+        let state = json!({});
+        let p = &cfg.profiles[1];
+        let mut gate = debounce::Debounce::default();
+        let mut now = Instant::now();
+        sample("shortcut", 5000, || {
+            now += Duration::from_millis(40);
+            gate.accept_input(1, false, now, false);
+            assert!(gate.accept_input(1, true, now, false));
+            let idx = cfg.select(black_box(app), title);
+            let plan = actions::plan(&p.bindings[1], app, &p.name, 1, &state).unwrap();
+            actions::authorize(p, idx, app, title, &plan).unwrap();
+            plan
+        });
+        let script = Binding {
+            label: "test".into(),
+            key: "".into(),
+            script: "state.n=(state.n||0)+1; deck.agent('review'); deck.show(state.n)".into(),
+        };
+        sample("quickjs", 400, || {
+            actions::plan(&script, app, &p.name, 1, &state).unwrap()
+        });
+        sample("foreground", 1000, get_active);
+        sample("profile", 5000, || cfg.select(black_box(app), title));
+    }
 }

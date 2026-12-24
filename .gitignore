@@ -10,3 +10,4 @@
 node_modules/
 !ui/package*.json
 !examples/*.json
+!src/commands.json

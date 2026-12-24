@@ -201,11 +201,19 @@ aside {
     #setup,
     #save,
     #test,
-    #remove
+    #layer
   ),
 [data-theme="dark"]
   dialog
-  button:not(.solid, .link, #close, #gallery button, #themes button),
+  button:not(
+    .solid,
+    .link,
+    #close,
+    #gallery button,
+    #themes button,
+    #guideTopics button,
+    #orientation button
+  ),
 [data-theme="dark"] #contextMenu button {
   background: #27302c;
   border-color: #3c4942;
@@ -226,13 +234,11 @@ aside {
 [data-theme="dark"] #setupbar button,
 [data-theme="dark"] .link,
 [data-theme="dark"] summary,
-[data-theme="dark"] #gallery b,
-[data-theme="dark"] #toggle {
+[data-theme="dark"] #gallery b {
   color: var(--accent);
 }
 [data-theme="dark"] #save:disabled,
 [data-theme="dark"] #signature,
-[data-theme="dark"] #tip,
 [data-theme="dark"] .muted,
 [data-theme="dark"] h3,
 [data-theme="dark"] .search-wrap > .glyph {
@@ -278,7 +284,6 @@ aside {
 }
 [data-theme="dark"] #list button i,
 [data-theme="dark"] kbd,
-[data-theme="dark"] #fkey,
 [data-theme="dark"] #docs code,
 [data-theme="dark"] pre {
   background: #2b3630;
@@ -308,15 +313,13 @@ aside {
   background: #29342e;
 }
 [data-theme="dark"] #contextMenu button.danger,
-[data-theme="dark"] dialog button.danger,
-[data-theme="dark"] #remove {
+[data-theme="dark"] dialog button.danger {
   color: #ffac9e;
   border-color: #673f3a;
 }
 [data-theme="dark"] #preview.error:not(:empty),
 [data-theme="dark"] #save.failed,
-[data-theme="dark"] #contextMenu button.danger:hover,
-[data-theme="dark"] #remove:hover {
+[data-theme="dark"] #contextMenu button.danger:hover {
   background: #4d2824;
   color: #ffc0b8;
 }
@@ -326,10 +329,6 @@ aside {
 }
 [data-theme="dark"] #gallery button:hover {
   background: #30402f;
-}
-[data-theme="dark"] #notice {
-  color: #18331e;
-  background: #c6e8a8;
 }
 [data-theme="dark"] #code .cm-editor {
   box-shadow: 0 0 0 1px #3f4f44;
@@ -815,12 +814,6 @@ aside {
   font-size: 12px;
   align-items: center;
 }
-#testKeys b {
-  font:
-    600 12px Consolas,
-    monospace;
-  color: var(--muted);
-}
 #testKeys .received {
   border-color: #82b35f;
   background: color-mix(in srgb, var(--surface), #9cdb5c 16%);
@@ -1012,6 +1005,509 @@ aside {
   padding-inline: 11px;
 }
 
-#testKeys .pressing b {
+.knobLeft .mini i:last-child {
+  order: -1;
+}
+dialog.handbook,
+dialog.reference {
+  width: min(610px, 92vw);
+}
+#guideTopics {
+  margin-top: 12px;
+}
+#guideTopics > *,
+[data-theme="dark"] dialog #guideTopics > button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 25px 1fr 16px;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  white-space: normal;
+  padding: 12px 8px;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  font-weight: 400;
+  line-height: 1.5;
+}
+#guideTopics > button:hover,
+[data-theme="dark"] dialog #guideTopics > button:hover {
+  background: var(--soft);
+  border-radius: 9px;
+}
+#guideTopics .glyph {
+  color: var(--accent);
+  height: 19px;
+  width: 19px;
+}
+#guideTopics .glyph:last-child {
+  color: var(--muted);
+  width: 15px;
+}
+#guideTopics span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 3px;
+}
+.reference #content > p {
+  margin: 5px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#findAPI {
+  margin: 14px 0 10px;
+  padding: 8px 12px;
+}
+.reference #docs {
+  overflow-y: auto;
+  max-height: min(48vh, 440px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.reference #docs .tip {
+  position: relative;
+  margin: 0;
+  padding: 12px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.reference #docs .tip:nth-child(odd),
+[data-theme="dark"] .reference #docs .tip:nth-child(odd) {
+  background: none;
+}
+.reference #docs .tip strong {
+  display: inline-block;
+  color: var(--accent);
+  margin-bottom: 2px;
+}
+.reference #docs .tip:has(button) strong {
+  max-width: calc(100% - 56px);
+}
+.reference #docs .tip button {
+  position: absolute;
+  right: 8px;
+  top: 11px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+.reference #docs .tip code {
+  display: inline-block;
+  margin: 5px 0 1px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  max-width: 100%;
+  white-space: pre-wrap;
+}
+.reference #docs .tip strong + br {
+  line-height: 1;
+}
+.reference #content > .row:last-child {
+  margin-top: 12px;
+}
+@media (max-height: 690px) {
+  dialog.reference,
+  dialog.handbook {
+    padding: 17px 22px;
+  }
+  .reference #docs {
+    max-height: 45vh;
+  }
+  #guideTopics > *,
+  [data-theme="dark"] dialog #guideTopics > button {
+    padding-block: 8px;
+  }
+  #guideTopics span {
+    margin-top: 1px;
+  }
+  .handbook #content > .row:last-child {
+    margin-top: 12px;
+  }
+}
+#deviceStatus {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+#charge {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: #bfcec5;
+}
+#charge svg {
+  display: block;
+  flex: none;
+}
+#chargeFill {
+  fill: var(--lime);
+}
+#charge b {
+  font:
+    500 12px/18px "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #dce8e0;
+}
+#charge.low b,
+#charge.low {
+  color: #ffc687;
+}
+#charge.low #chargeFill {
+  fill: #ffb767;
+}
+@media (max-width: 960px) {
+  #deviceStatus {
+    gap: 7px;
+  }
+  #charge {
+    gap: 4px;
+  }
+  #charge svg {
+    width: 21px;
+  }
+}
+/* Interactive text is limited to actual editing surfaces. */
+:where(body, dialog)
+  :is(
+    button,
+    select,
+    option,
+    label,
+    summary,
+    output,
+    pre,
+    code,
+    .tip,
+    .glyph,
+    .toast,
+    .cm-gutters,
+    .cm-tooltip,
+    .cm-tooltip *,
+    input[type="checkbox"],
+    input[type="range"],
+    input[type="color"]
+  ) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+#notifications {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  z-index: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  gap: 9px;
+  max-width: min(340px, 65vw);
+  pointer-events: none;
+}
+#notifications:empty {
+  display: none;
+}
+.toast {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 10px;
+  min-width: 215px;
+  max-width: 100%;
+  padding: 11px 10px 11px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow:
+    0 3px 6px #0000000d,
+    0 9px 25px #101a1326;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.toast > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.toast > .glyph {
+  width: 19px;
+  height: 19px;
+  color: var(--accent);
+}
+.toast.warn > .glyph {
+  color: #bc6826;
+}
+[data-theme="dark"] .toast {
+  background: #243029;
+  border-color: #47584e;
+  box-shadow: 0 6px 20px #0006;
+}
+[data-theme="dark"] .toast.warn > .glyph {
+  color: #ffb577;
+}
+#notifications button.dismiss,
+[data-theme="dark"] dialog #notifications button.dismiss {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+}
+#notifications button.dismiss .glyph {
+  width: 15px;
+  height: 15px;
+}
+#notifications button.dismiss:hover {
+  background: var(--soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    animation: arrive 140ms ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+#layer,
+[data-theme="dark"] main button#layer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 4px 6px;
+}
+#layer .glyph {
+  width: 16px;
+  height: 16px;
+}
+#layer:hover,
+[data-theme="dark"] main button#layer:hover {
+  background: var(--soft);
+}
+#subtitle {
+  font-size: 13px;
+  letter-spacing: 0;
+}
+footer {
+  justify-content: flex-start;
+}
+#code .cm-tooltip-autocomplete {
+  border: 1px solid var(--line);
+  background: var(--surface);
   color: inherit;
+}
+#code .cm-tooltip-autocomplete > ul {
+  padding-block: 4px;
+  scrollbar-width: thin;
+}
+#code .cm-tooltip-autocomplete > ul > li {
+  padding: 2px 8px;
+  line-height: 1.6;
+}
+#code .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #385338;
+  color: white;
+}
+#code .cm-completionIcon-enum:after {
+  content: "•";
+}
+#code .cm-tooltip .cm-completionDetail {
+  margin-left: 10px;
+}
+#code .cm-tooltip .tip,
+#docs .tip {
+  white-space: pre-line;
+}
+[data-theme="dark"] #code .cm-tooltip {
+  background: #1e2923;
+  border-color: #415047;
+}
+#profileMenu,
+[data-theme="dark"] main #profileMenu {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--muted);
+  background: transparent;
+  padding: 0;
+  border: 1px solid var(--line);
+}
+#profileMenu .glyph {
+  width: 22px;
+  height: 22px;
+  stroke-width: 3.2;
+}
+#profileMenu:is(:hover, [aria-expanded="true"]),
+[data-theme="dark"] main #profileMenu:is(:hover, [aria-expanded="true"]) {
+  background: var(--soft);
+  color: var(--accent);
+}
+#contextMenu .menuTitle {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 11px 7px;
+  max-width: 220px;
+  font-weight: 600;
+}
+#contextMenu hr {
+  margin: 5px 7px;
+  height: 1px;
+  background: var(--line);
+  border: 0;
+}
+#contextMenu button {
+  font-size: 13px;
+  padding: 7px 11px;
+  gap: 10px;
+}
+#contextMenu button.danger {
+  margin-top: 0;
+}
+#contextMenu .glyph {
+  width: 16px;
+  height: 16px;
+}
+#contextMenu button.danger {
+  color: #ac4337;
+}
+#contextMenu button:hover:not(:disabled) {
+  color: var(--accent);
+}
+[data-theme="dark"] #contextMenu button.danger {
+  color: #ffac9e;
+}
+#contextMenu button.danger:hover:not(:disabled) {
+  color: #bc4b40;
+}
+[data-theme="dark"] #contextMenu button.danger:hover:not(:disabled) {
+  color: #ffb9ab;
+}
+#subtitle {
+  max-width: 65vw;
+}
+footer #save {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 0;
+}
+
+#modeTitle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+body button.hintButton,
+[data-theme="dark"] dialog button.hintButton.hintButton,
+#modeTitle button.hintButton {
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  min-width: 0;
+  font:
+    600 11px/1 "Segoe UI",
+    sans-serif;
+  vertical-align: middle;
+  cursor: help;
+  letter-spacing: 0;
+}
+#modeTitle button.hintButton {
+  color: #bdd0c1;
+}
+.rules .hintButton {
+  margin-inline-start: 7px;
+}
+body button.hintButton:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--accent);
+  background: var(--soft);
+}
+#modeTitle
+  button.hintButton:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--lime);
+  background: #243225;
+}
+#helpBubble {
+  position: fixed;
+  z-index: 700;
+  width: min(292px, 85vw);
+  font-size: 13px;
+  line-height: 1.55;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 26px #111c1729;
+  padding: 13px 15px;
+}
+#helpBubble strong {
+  display: block;
+  margin: 0 25px 5px 0;
+  font-size: 14px;
+}
+#helpBubble > div {
+  color: var(--muted);
+}
+#helpBubble button.dismiss,
+[data-theme="dark"] dialog #helpBubble button.dismiss {
+  position: absolute;
+  right: 8px;
+  top: 9px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  padding: 0;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+#helpBubble button.dismiss .glyph {
+  width: 14px;
+  height: 14px;
+}
+#helpBubble button.dismiss:hover {
+  background: var(--soft);
+}
+
+#testKeys .glyph {
+  width: 15px;
+  height: 15px;
+  opacity: 0;
+}
+#testKeys .received .glyph {
+  color: var(--accent);
+  opacity: 1;
+}
+#testKeys .pressing .glyph {
+  color: inherit;
+  opacity: 1;
 }

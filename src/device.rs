@@ -7,9 +7,21 @@ use std::{fs, path::Path, thread::sleep, time::Duration};
 
 type Rows = Vec<Vec<u8>>;
 
+const USB_VENDOR: u16 = 0x514c;
+const USB_PRODUCT: u16 = 0x8850;
+const LAYOUT: [u8; 5] = [3, 0xfb, 3, 1, 11];
+
+#[cfg(windows)]
+pub fn keyboard_path(name: &str) -> bool {
+    let id = name.split('#').nth(1).unwrap_or_default();
+    let prefix = format!("vid_{USB_VENDOR:04x}&pid_{USB_PRODUCT:04x}&mi_01");
+    id.strip_prefix(&prefix)
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('&'))
+}
+
 fn matches_pad(d: &hidapi::DeviceInfo) -> bool {
-    d.vendor_id() == 0x514c
-        && d.product_id() == 0x8850
+    d.vendor_id() == USB_VENDOR
+        && d.product_id() == USB_PRODUCT
         && d.usage_page() == 0xff00
         && d.usage() == 1
 }
@@ -18,30 +30,40 @@ fn matches_pad(d: &hidapi::DeviceInfo) -> bool {
 pub fn watch(
     wake: std::sync::mpsc::Receiver<()>,
     parked: &std::sync::atomic::AtomicBool,
-    notify: impl Fn(Option<u64>) -> bool,
+    notify: impl Fn(Option<(u64, Option<u8>)>) -> bool,
 ) {
     let mut api = HidApi::new().ok();
     let mut previous = None;
     let mut forced = false;
     #[cfg(windows)]
-    let mut radio = 0;
+    let mut radio = (0, None);
+    #[cfg(windows)]
+    let mut checked = std::time::Instant::now();
+    #[cfg(windows)]
+    let mut candidates = vec![];
+    let mut scanned = None::<std::time::Instant>;
     loop {
+        let idle = parked.load(std::sync::atomic::Ordering::Relaxed);
+        let interval = if cfg!(windows) {
+            Duration::from_secs(if idle { 30 } else { 12 })
+        } else {
+            Duration::from_millis(1200)
+        };
         if api.is_none() {
-            api = HidApi::new().ok()
+            api = HidApi::new().ok();
         }
-        if let Some(ctx) = api.as_mut()
+        if (forced || scanned.is_none_or(|t| t.elapsed() >= interval))
+            && let Some(ctx) = api.as_mut()
             && ctx
                 .reset_devices()
-                .and_then(|_| ctx.add_devices(0x514c, 0x8850))
+                .and_then(|_| ctx.add_devices(USB_VENDOR, USB_PRODUCT))
                 .is_ok()
         {
+            scanned = Some(std::time::Instant::now());
             #[cfg(windows)]
             {
-                let next = crate::wireless::discover(ctx);
-                if radio != next && !notify(Some(next)) {
-                    break;
-                }
-                radio = next;
+                candidates.clear();
+                candidates = crate::wireless::candidates(ctx);
             }
             let mut ids: Vec<_> = ctx
                 .device_list()
@@ -54,12 +76,24 @@ pub fn watch(
             }
             previous = Some(ids);
         }
-        // Windows Raw Input wakes the watcher for device changes. Slow down
-        // the safety poll while the settings renderer is absent.
-        let interval = if parked.load(std::sync::atomic::Ordering::Relaxed) {
-            Duration::from_secs(12)
-        } else {
-            Duration::from_millis(1200)
+        // Raw Input notifies hotplug. Between scans only check link state
+        // for known paired devices. The battery is an independent slow cache.
+        #[cfg(windows)]
+        let interval = {
+            let addr = crate::wireless::discover(&candidates);
+            if addr != radio.0 || (addr != 0 && checked.elapsed() >= Duration::from_secs(60)) {
+                let next = (addr, crate::wireless::battery(addr));
+                checked = std::time::Instant::now();
+                if radio != next && !notify(Some(next)) {
+                    break;
+                }
+                radio = next;
+            }
+            if candidates.is_empty() {
+                interval
+            } else {
+                Duration::from_millis(if idle { 3000 } else { 1200 })
+            }
         };
         forced = match wake.recv_timeout(interval) {
             Ok(()) => {
@@ -77,6 +111,7 @@ fn should_refresh<T: PartialEq>(old: Option<&T>, current: &T, forced: bool) -> b
 }
 
 fn connect() -> Result<(HidDevice, String)> {
+    // HidApi::new already populates its device list. add_devices would append duplicates.
     let api = HidApi::new()?;
     let mut all = api.device_list().filter(|d| matches_pad(d));
     let info = all.next().context("未检测到 514C:8850，请用 USB 连接")?;
@@ -85,10 +120,7 @@ fn connect() -> Result<(HidDevice, String)> {
     let dev = info.open_device(&api)?;
     send(&dev, &[3, 0xfb, 0xfb, 0xfb])?;
     let r = read(&dev)?;
-    ensure!(
-        r[..5] == [3, 0xfb, 3, 1, 11],
-        "固件或布局不匹配，已禁止写入"
-    );
+    ensure!(r[..5] == LAYOUT, "固件或布局不匹配，已禁止写入");
     Ok((dev, serial))
 }
 
@@ -571,6 +603,13 @@ mod tests {
         assert_eq!(plan_radio(&next, &b, true).unwrap(), rows);
         next[1][18] = 4;
         assert!(plan_radio(&next, &b, true).is_err());
+    }
+    #[test]
+    #[cfg(windows)]
+    fn match_only_the_keyboard_interface() {
+        assert!(keyboard_path(r"\\?\hid#vid_514c&pid_8850&mi_01&col02#test"));
+        assert!(!keyboard_path(r"\\?\hid#vid_514c&pid_8850&mi_00#test"));
+        assert!(!keyboard_path(r"\\?\hid#vid_514c&pid_8850&mi_011#test"));
     }
     #[test]
     fn refresh_on_attach_detach_and_fast_replug() {

@@ -18,35 +18,108 @@ pub fn matches(path: &str, allowed: u64) -> bool {
     allowed != 0 && address(path) == Some(allowed)
 }
 
-fn connected(addr: u64) -> bool {
-    let Ok(dev) = BluetoothLEDevice::FromBluetoothAddressAsync(addr).and_then(|op| op.join())
-    else {
-        return false;
+/// Read Windows' cached battery value for this paired device only. No
+/// Bluetooth requests, elevated privileges or hard-coded instance path.
+pub fn battery(address: u64) -> Option<u8> {
+    use windows_sys::{
+        Win32::{
+            Devices::{DeviceAndDriverInstallation::*, Properties::DEVPROP_TYPE_BYTE},
+            Foundation::DEVPROPKEY,
+        },
+        core::{GUID, w},
     };
-    let ok = dev
-        .Name()
-        .is_ok_and(|name| name.to_string_lossy().eq_ignore_ascii_case("MINI-KEYBOARD"))
-        && dev
-            .ConnectionStatus()
-            .is_ok_and(|s| s == BluetoothConnectionStatus::Connected);
-    let _ = dev.Close();
-    ok
+    if address == 0 {
+        return None;
+    }
+    let filter = w!("BTHLE");
+    let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
+    let mut length = 0;
+    let prefix = format!("BTHLE\\DEV_{address:012X}\\");
+    let key = DEVPROPKEY {
+        fmtid: GUID::from_u128(0x104ea319_6ee2_4701_bd47_8ddbf425bbe5),
+        pid: 2,
+    };
+    // SAFETY: cfgmgr32 writes into the requested MULTI_SZ buffer. We pass a
+    // pointer only to a NUL-terminated entry and supply a one-byte output.
+    unsafe {
+        if CM_Get_Device_ID_List_SizeW(&mut length, filter, flags) != CR_SUCCESS || length == 0 {
+            return None;
+        }
+        let mut ids = vec![0u16; length as usize];
+        if CM_Get_Device_ID_ListW(filter, ids.as_mut_ptr(), length, flags) != CR_SUCCESS {
+            return None;
+        }
+        let entry = ids.split_inclusive(|c| *c == 0).find(|id| {
+            id.last() == Some(&0)
+                && String::from_utf16_lossy(id)
+                    .to_ascii_uppercase()
+                    .starts_with(&prefix)
+        })?;
+        let mut node = 0;
+        if CM_Locate_DevNodeW(&mut node, entry.as_ptr(), 0) != CR_SUCCESS {
+            return None;
+        }
+        let (mut kind, mut level, mut bytes) = (0, 0u8, 1);
+        if CM_Get_DevNode_PropertyW(node, &key, &mut kind, &mut level, &mut bytes, 0) != CR_SUCCESS
+        {
+            return None;
+        }
+        (kind == DEVPROP_TYPE_BYTE && bytes == 1 && level <= 100).then_some(level)
+    }
 }
 
-pub fn discover(api: &mut HidApi) -> u64 {
-    if api.add_devices(0x05ac, 0x022c).is_err() {
-        return 0;
+fn mini_name(s: &str) -> bool {
+    s.eq_ignore_ascii_case("MINI_KEYBOARD") || s.eq_ignore_ascii_case("MINI-KEYBOARD")
+}
+
+/// Keep a verified handle only until the next device scan. Reopening it for
+/// every status check costs more than checking the whole list of HID devices.
+/// We do not request a GATT session or force the peripheral to stay awake.
+pub struct Candidate {
+    address: u64,
+    device: BluetoothLEDevice,
+}
+
+impl Candidate {
+    fn open(address: u64) -> Option<Self> {
+        let device = BluetoothLEDevice::FromBluetoothAddressAsync(address)
+            .and_then(|op| op.join())
+            .ok()?;
+        let candidate = Self { address, device };
+        let name = candidate.device.Name().ok()?;
+        mini_name(&name.to_string_lossy()).then_some(candidate)
     }
-    let mut devices = api
-        .device_list()
+}
+impl Drop for Candidate {
+    fn drop(&mut self) {
+        let _ = self.device.Close();
+    }
+}
+
+pub fn candidates(api: &mut HidApi) -> Vec<Candidate> {
+    if api.add_devices(0x05ac, 0x022c).is_err() {
+        return vec![];
+    }
+    api.device_list()
         .filter(|d| {
             matches!(d.bus_type(), BusType::Bluetooth)
                 && d.usage_page() == 1
                 && d.usage() == 6
-                && d.product_string() == Some("MINI_KEYBOARD")
+                && d.product_string().is_some_and(mini_name)
         })
         .filter_map(|d| address(&d.path().to_string_lossy().to_ascii_lowercase()))
-        .filter(|a| connected(*a));
+        .filter_map(Candidate::open)
+        .collect()
+}
+pub fn discover(candidates: &[Candidate]) -> u64 {
+    let mut devices = candidates
+        .iter()
+        .filter(|c| {
+            c.device
+                .ConnectionStatus()
+                .is_ok_and(|s| s == BluetoothConnectionStatus::Connected)
+        })
+        .map(|c| c.address);
     let first = devices.next().unwrap_or_default();
     if devices.next().is_some() { 0 } else { first }
 }
@@ -59,7 +132,15 @@ mod tests {
     fn connected_pad() {
         let mut api = HidApi::new().unwrap();
         api.reset_devices().unwrap();
-        assert!(discover(&mut api) != 0, "No verified Bluetooth keyboard");
+        let list = candidates(&mut api);
+        let addr = discover(&list);
+        assert!(addr != 0, "No verified Bluetooth keyboard");
+        println!("Windows battery reading: {:?}", battery(addr));
+        let start = std::time::Instant::now();
+        for _ in 0..1000 {
+            assert_eq!(discover(&list), addr);
+        }
+        println!("Cached link state: {:?} per query", start.elapsed() / 1000);
     }
     #[test]
     fn only_verified_keyboard_collection_on_paired_device() {

@@ -15,10 +15,10 @@ let zh = false,
   active = 0,
   device = {},
   bluetooth = false,
+  battery = null,
   dirty = false,
   recording = false,
   dialogMode = "",
-  timer,
   smoke = false,
   started = false;
 const t = (en, cn) => (zh ? cn : en),
@@ -75,6 +75,8 @@ function loadEditor() {
             changed(600);
           },
           () => zh,
+          sampleProcess,
+          systemChord,
         );
         editor.set(binding().script);
         resolve(editor);
@@ -90,7 +92,7 @@ function focusEditor() {
     .then((e) => {
       if (!dialogMode && !$("scripting").hidden) e.view.focus();
     })
-    .catch((e) => notice(e.message));
+    .catch((e) => notice(e.message, "warning"));
 }
 
 // Notify the host only when entering or leaving an idle period.
@@ -175,7 +177,18 @@ function preferences() {
       "Software rendering · Restart required",
       "软件渲染 · 重启后生效",
     );
-    row.append(toggle, t("Reduce memory use", "低内存模式"), detail);
+    row.append(
+      toggle,
+      t("Reduce memory use", "低内存模式"),
+      helpButton(
+        t("Software rendering", "软件渲染"),
+        t(
+          "May reduce GPU memory on high-resolution displays. Scrolling can use more CPU. Restart DialDeck to apply.",
+          "高分辨率屏幕上可能减少显存占用，滚动时可能增加 CPU 负担。重启后生效。",
+        ),
+      ),
+      detail,
+    );
     $("languages").after(row);
   }
   $("themeLabel").append(glyph("light"), t("Appearance", "外观"));
@@ -213,15 +226,213 @@ function button(label, fn, cls = "") {
   b.className = cls;
   return b;
 }
-function notice(s) {
-  const el = $("notice");
-  ($("dialog").open ? $("dialog") : document.body).append(el);
-  el.textContent = message(s);
-  el.hidden = false;
-  clearTimeout(timer);
-  timer = setTimeout(() => (el.hidden = true), 4000);
+// Contextual help stays inside the active modal's top layer.
+let hintOwner, hintOpening, hintLeave, hintExpiry;
+function hideHint() {
+  clearTimeout(hintOpening);
+  clearTimeout(hintLeave);
+  clearTimeout(hintExpiry);
+  hintOwner?.removeAttribute("aria-describedby");
+  hintOwner?.setAttribute("aria-expanded", "false");
+  hintOwner = null;
+  $("helpBubble")?.remove();
 }
+function helpButton(title, copy) {
+  const b = button(
+    "?",
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (hintOwner === b) hideHint();
+      else show();
+    },
+    "hintButton",
+  );
+  b.type = "button";
+  b.ariaLabel = title + t(" · Help", " · 帮助");
+  b.setAttribute("aria-expanded", "false");
+  const leave = () => {
+    clearTimeout(hintOpening);
+    if (hintOwner === b) hintLeave = setTimeout(hideHint, 300);
+  };
+  function show() {
+    hideHint();
+    if (!b.isConnected) return;
+    hintOwner = b;
+    const bubble = document.createElement("div");
+    bubble.id = "helpBubble";
+    bubble.role = "tooltip";
+    const strong = document.createElement("strong"),
+      detail = document.createElement("div");
+    strong.textContent = title;
+    detail.textContent = copy;
+    const close = button(
+      "",
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        hideHint();
+      },
+      "dismiss",
+    );
+    close.ariaLabel = t("Close help", "关闭帮助");
+    close.append(glyph("close"));
+    bubble.append(strong, close, detail);
+    ($("dialog").open ? $("dialog") : document.body).append(bubble);
+    b.setAttribute("aria-expanded", "true");
+    b.setAttribute("aria-describedby", "helpBubble");
+    const rect = b.getBoundingClientRect();
+    const x = Math.min(
+      innerWidth - bubble.offsetWidth - 12,
+      Math.max(12, rect.left + rect.width / 2 - bubble.offsetWidth / 2),
+    );
+    const y =
+      rect.bottom + 8 + bubble.offsetHeight <= innerHeight - 12
+        ? rect.bottom + 8
+        : rect.top - 8 - bubble.offsetHeight;
+    bubble.style.left = x + "px";
+    bubble.style.top = Math.max(10, y) + "px";
+    bubble.onpointerenter = () => clearTimeout(hintLeave);
+    bubble.onpointerleave = leave;
+    hintExpiry = setTimeout(hideHint, 8000);
+  }
+  b.onpointerenter = (e) => {
+    if (e.pointerType === "touch") return;
+    clearTimeout(hintOpening);
+    clearTimeout(hintLeave);
+    if (hintOwner !== b) hintOpening = setTimeout(show, 240);
+  };
+  b.onpointerleave = leave;
+  return b;
+}
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!e.target.closest(".hintButton,#helpBubble")) hideHint();
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Escape" && hintOwner) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hideHint();
+    }
+  },
+  true,
+);
+window.addEventListener("resize", hideHint);
+window.addEventListener("blur", hideHint);
+document.addEventListener("scroll", hideHint, true);
+// One stack follows the active modal. Coalesce repeated input without
+// extending unrelated messages or stealing focus from the editor.
+const pendingNotices = [];
+const visibleNotices = new Map();
+function placeNotices() {
+  const parent = $("dialog").open ? $("dialog") : document.body;
+  if ($("notifications").parentElement !== parent)
+    parent.append($("notifications"));
+}
+function dismissNotice(key) {
+  const entry = visibleNotices.get(key);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  entry.el.remove();
+  visibleNotices.delete(key);
+  drainNotices();
+}
+function drainNotices() {
+  while (pendingNotices.length && visibleNotices.size < 3) {
+    const { key, text, icon, ms } = pendingNotices.shift();
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.classList.toggle("warn", icon === "warning");
+    const label = document.createElement("span");
+    label.textContent = text;
+    label.title = text;
+    const close = button("", () => dismissNotice(key), "dismiss");
+    close.ariaLabel = t("Dismiss", "关闭通知");
+    close.append(glyph("close"));
+    el.append(glyph(icon), label, close);
+    $("notifications").append(el);
+    visibleNotices.set(key, {
+      el,
+      label,
+      timer: setTimeout(() => dismissNotice(key), ms),
+    });
+  }
+}
+function notice(s, icon = "check", key = "", ms = 3500) {
+  if (hidden || !s) return;
+  placeNotices();
+  const text = message(s);
+  key ||= icon + " " + text;
+  const current = visibleNotices.get(key);
+  if (current) {
+    clearTimeout(current.timer);
+    current.label.textContent = text;
+    current.label.title = text;
+    current.timer = setTimeout(() => dismissNotice(key), ms);
+    return;
+  }
+  const item = { text, icon, key, ms };
+  const index = pendingNotices.findIndex((n) => n.key === key);
+  if (index >= 0) pendingNotices[index] = item;
+  else {
+    if (pendingNotices.length >= 9) pendingNotices.shift();
+    pendingNotices.push(item);
+  }
+  drainNotices();
+}
+function clearNotices() {
+  pendingNotices.length = 0;
+  for (const key of visibleNotices.keys()) dismissNotice(key);
+}
+// Modal backdrops are retargeted to <dialog>. Require both ends outside
+// the frame, so dragging a slider or selecting text can never dismiss it.
+let backdropPress = null;
+function outsideFrame(event) {
+  const dialog = $("dialog");
+  if (!dialog.open || event.target !== dialog) return false;
+  const box = dialog.getBoundingClientRect();
+  return (
+    event.clientX < box.left ||
+    event.clientX >= box.right ||
+    event.clientY < box.top ||
+    event.clientY >= box.bottom
+  );
+}
+$("dialog").addEventListener("pointerdown", (event) => {
+  backdropPress =
+    event.isPrimary && event.button === 0 && outsideFrame(event)
+      ? event.pointerId
+      : null;
+});
+$("dialog").addEventListener("pointercancel", () => {
+  backdropPress = null;
+});
+$("dialog").addEventListener("click", (event) => {
+  const id = backdropPress;
+  backdropPress = null;
+  if (id === null || event.button !== 0 || !outsideFrame(event)) return;
+  if (event.pointerId !== undefined && event.pointerId !== id) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeDialog();
+});
+document.addEventListener("selectstart", (e) => {
+  if (
+    !e.target.closest?.(
+      "input:not([type=checkbox],[type=range],[type=color]),textarea,.cm-content",
+    )
+  )
+    e.preventDefault();
+});
 function openDialog(title, html, buttons = [], mode = "") {
+  hideHint();
+  backdropPress = null;
   stopRecording();
   if (dialogMode === "padGuide") send("inspect", { enabled: false });
   dialogMode = mode;
@@ -235,17 +446,20 @@ function openDialog(title, html, buttons = [], mode = "") {
   r.append(...buttons);
   $("content").append(r);
   if (!$("dialog").open) $("dialog").showModal();
+  placeNotices();
   $("dialog").scrollTop = 0;
   $("title").focus({ preventScroll: true });
 }
 function closeDialog() {
+  hideHint();
+  backdropPress = null;
   dismissMenu();
   if (dialogMode === "padGuide") send("inspect", { enabled: false });
   if (dialogMode === "learn") send("cancel");
   if (dialogMode === "welcome") send("welcomed");
   dialogMode = "";
   $("dialog").close();
-  $("notice").hidden = true;
+  placeNotices();
 }
 $("close").onclick = closeDialog;
 $("dialog").oncancel = (e) => {
@@ -289,7 +503,7 @@ function flush() {
 function changed(delay = 0) {
   dirty = true;
   revision++;
-  if (problem) $("notice").hidden = true;
+  if (problem) dismissNotice("saveError");
   problem = "";
   clearTimeout(saveTimer);
   saveState();
@@ -392,7 +606,6 @@ function removeProfile(i) {
     ),
   );
 }
-$("remove").onclick = () => removeProfile(pi);
 function setMode(pin) {
   config.pinned = pin;
   $("mode").value = pin ?? "auto";
@@ -402,7 +615,7 @@ function setMode(pin) {
 function toggleProfile(i) {
   if (i <= 0 || !config.profiles[i]) return;
   config.profiles[i].disabled = !config.profiles[i].disabled;
-  config.pinned = null;
+  if (config.pinned === i) config.pinned = null;
   render();
   changed();
 }
@@ -410,7 +623,12 @@ const wirelessOnly = () => bluetooth && !device.codes;
 function live() {
   txt("pause", config.paused ? t("Resume", "恢复") : t("Pause", "暂停"));
   const current = config.pinned ?? active;
-  const label = name((config.profiles[current] || config.profiles[0]).name);
+  const label = name(
+    (config.profiles[current]?.disabled
+      ? config.profiles[0]
+      : (config.profiles[current] ?? config.profiles[0])
+    ).name,
+  );
   const known = app || config.pinned !== null;
   txt(
     "live",
@@ -431,6 +649,7 @@ function live() {
       : $("live").textContent;
 }
 function language(keepEditor = false) {
+  hideHint();
   applyAppearance();
   document.documentElement.lang = zh ? "zh-CN" : "en";
   controls = zh
@@ -452,9 +671,8 @@ function language(keepEditor = false) {
     ["browse", "Add app", "添加应用"],
     ["help", "Guide", "指南"],
     ["quit", "Quit", "退出"],
-    ["rules", "Rules", "匹配规则"],
     ["layout", "Controls", "控制布局"],
-    ["layer", "Key guide ↗", "实体按键 ↗"],
+    ["layer", "Test keys", "按键检测"],
     ["shortcut", "Shortcut", "快捷键"],
     ["labelTitle", "Action name", "动作名称"],
     ["keyTitle", "Shortcut", "快捷键"],
@@ -462,12 +680,6 @@ function language(keepEditor = false) {
     ["api", "API & examples ↗", "API 与示例 ↗"],
     ["test", "Test", "试运行"],
     ["testhint", "Preview only", "仅预览"],
-    [
-      "tip",
-      platform === "macos" ? "Mod = ⌘" : "Mod = Ctrl",
-      platform === "macos" ? "Mod = ⌘" : "Mod = Ctrl",
-    ],
-    ["reset", "Reset profile", "重置本配置"],
   ])
     txt(id, t(en, cn));
   $("close").ariaLabel = t("Close", "关闭");
@@ -490,23 +702,38 @@ function language(keepEditor = false) {
     export: "export",
     quit: "quit",
     help: "help",
-    rules: "rules",
-    reset: "reset",
+    layer: "key",
     shortcut: "key",
     script: "code",
     test: "play",
     browse: "plus",
   }))
     decorate(id, icon);
+  $("modeTitle").append(
+    helpButton(
+      t("Mode", "运行模式"),
+      t(
+        "Automatic selects a profile for the foreground window. Pinning keeps one profile active across apps. Selecting a profile for editing does not pin it.",
+        "自动切换按前台窗口匹配。固定后，所有应用都使用选定配置。点侧栏配置只会打开编辑页。",
+      ),
+    ),
+  );
   $("add").replaceChildren(glyph("plus"));
   $("close").replaceChildren(glyph("close"));
   document.querySelector(".hardware em").replaceChildren(glyph("chevron"));
   render(keepEditor);
   status();
 }
+function systemChord(value) {
+  return value
+    .replace(/\bMod(?=\s*\+)/gi, platform === "macos" ? "Cmd" : "Ctrl")
+    .replace(
+      /\bMeta(?=\s*\+)/gi,
+      platform === "macos" ? "Cmd" : platform === "windows" ? "Win" : "Super",
+    );
+}
 function displayKey(k) {
-  return k
-    .replaceAll("Mod", platform === "macos" ? "⌘" : "Ctrl")
+  return systemChord(k)
     .replace("BracketLeft", "[")
     .replace("BracketRight", "]")
     .replace("Equal", "=")
@@ -547,10 +774,9 @@ function select(i, keepEditor = false) {
   renderList();
   const b = binding();
   txt("control", controls[i]);
-  keyCodeLabel();
   $("label").value = name(b.label);
   $("label").title = $("label").value;
-  $("key").value = b.key;
+  $("key").value = systemChord(b.key);
   $("presets").value = "";
   txt("preview", "");
   $("normal").hidden = !!b.script;
@@ -570,7 +796,7 @@ function select(i, keepEditor = false) {
     loading = null;
   } else if (!keepEditor && b.script) {
     if (editor) editor.set(b.script);
-    else loadEditor().catch((e) => notice(e.message));
+    else loadEditor().catch((e) => notice(e.message, "warning"));
   }
   decorate("expand", "expand");
 }
@@ -613,36 +839,29 @@ function render(keepEditor = false) {
     .map((x) => x.trim().replace(/^=/, ""))
     .join(" / ");
   const scope = [
-    matcher && t("App · ", "应用 · ") + matcher,
-    profile().title && t("Title · ", "标题 · ") + profile().title,
+    matcher && t("Process · ", "进程 · ") + matcher,
+    profile().title && t("Window · ", "窗口 · ") + profile().title,
   ]
     .filter(Boolean)
     .join("   ·   ");
   txt(
     "subtitle",
     !pi
-      ? t("Used whenever no app rule matches", "没有匹配应用时使用此配置")
+      ? t("Default mapping", "默认映射")
       : profile().disabled
-        ? t("Using Everyday · edits retained", "使用日常映射，原配置已保留")
+        ? t("Using Everyday", "沿用日常") + "   ·   " + scope
         : scope,
   );
   $("heading").title = $("heading").textContent;
   $("subtitle").title = $("subtitle").textContent;
-  $("rules").hidden = $("toggle").hidden = $("remove").hidden = !pi;
-  txt("remove", t("Delete", "删除"));
-  $("remove").title = t("Delete profile", "删除配置");
-  decorate("remove", "trash");
-  txt(
-    "toggle",
-    profile().disabled
-      ? t("Enable", "启用此配置")
-      : t("Use default", "使用日常"),
-  );
+  $("profileMenu").title = t("Profile options", "配置菜单");
+  $("profileMenu").ariaLabel =
+    name(profile().name) + " · " + $("profileMenu").title;
+  $("profileMenu").replaceChildren(glyph("more"));
   saveState();
   live();
   select(ki, keepEditor);
 }
-$("toggle").onclick = () => toggleProfile(pi);
 $("mode").onchange = () =>
   setMode($("mode").value === "auto" ? null : +$("mode").value);
 
@@ -656,7 +875,8 @@ $("presets").onchange = () => {
 };
 $("script").onclick = () => {
   if (!binding().script) {
-    binding().script = "deck.key(" + JSON.stringify(binding().key) + ")";
+    binding().script =
+      "deck.key(" + JSON.stringify(systemChord(binding().key)) + ")";
     select(ki);
     changed();
   }
@@ -685,40 +905,70 @@ $("expand").onclick = () => {
   decorate("expand", "expand");
   focusEditor();
 };
+function sampleProcess() {
+  return (
+    profile().app.split("|")[0].trim().replace(/^=/, "") ||
+    app ||
+    "desktop"
+  ).toLowerCase();
+}
 $("test").onclick = () =>
   send("test", {
     binding: binding(),
     index: ki,
     profile: profile().name,
-    app:
-      profile().app.split("|")[0].trim().replace(/^=/, "") || app || "desktop",
+    app: sampleProcess(),
   });
-$("reset").onclick = () =>
-  openDialog(
-    t("Reset these six actions?", "重置当前六个动作？"),
-    "<p>" +
-      t(
-        "Resets to the matching preset or Everyday. Rules are kept.",
-        "使用同名预设，找不到预设时使用日常动作。匹配规则不变。",
-      ) +
-      "</p>",
-    [
-      cancel(),
-      button(
-        t("Reset", "重置"),
-        () => {
-          profile().bindings = structuredClone(
-            (library.find((p) => p.name === profile().name) || base[0])
-              .bindings,
-          );
-          closeDialog();
-          changed();
-          select(ki);
-        },
-        "danger",
-      ),
-    ],
+function defaultsFor(index) {
+  if (!index) return base[0];
+  const target = config.profiles[index];
+  return (
+    library.find((p) => p.name === target.name && p.app === target.app) ??
+    config.profiles[0]
   );
+}
+function resetActions(index, control = null) {
+  const target = config.profiles[index],
+    source = defaultsFor(index);
+  const all = control === null;
+  const label = all
+    ? t("Reset all six actions?", "重置全部动作？")
+    : t("Reset this action?", "重置此动作？");
+  const from =
+    source === base[0] ? t("Everyday defaults", "日常预设") : name(source.name);
+  openDialog(label, '<p id="resetTarget"></p>', [
+    cancel(),
+    button(
+      t("Reset", "确认重置"),
+      () => {
+        if (target !== config.profiles[index]) return closeDialog();
+        if (all) target.bindings = structuredClone(source.bindings);
+        else
+          target.bindings[control] = structuredClone(source.bindings[control]);
+        closeDialog();
+        if (index === pi) select(all ? ki : control);
+        changed();
+      },
+      "danger",
+    ),
+  ]);
+  const which = name(target.name) + (all ? "" : " · " + controls[control]);
+  txt(
+    "resetTarget",
+    t(
+      "Replace actions in “" +
+        which +
+        "” with those from “" +
+        from +
+        "”? Matching rules stay unchanged.",
+      "将「" +
+        which +
+        "」的动作恢复为「" +
+        from +
+        "」的对应动作，匹配规则不变。",
+    ),
+  );
+}
 function stopRecording() {
   recording = false;
   txt("record", t("Record", "录制"));
@@ -765,12 +1015,13 @@ window.addEventListener("keydown", (e) => {
       code,
     )
   ) {
-    notice(t("Unsupported key", "暂不支持此键"));
+    notice(t("Unsupported key", "暂不支持此键"), "warning");
     return;
   }
   $("key").value = [
     e.ctrlKey && "Ctrl",
-    e.metaKey && "Meta",
+    e.metaKey &&
+      (platform === "macos" ? "Cmd" : platform === "windows" ? "Win" : "Super"),
     e.altKey && "Alt",
     e.shiftKey && "Shift",
     code,
@@ -794,6 +1045,9 @@ $("key").oninput = () => {
   changed(350);
 };
 
+$("key").onblur = () => {
+  $("key").value = systemChord(binding().key);
+};
 function choose(i) {
   pi = i;
   ki = 0;
@@ -802,7 +1056,7 @@ function choose(i) {
 }
 function add(p) {
   if (config.profiles.length >= 32)
-    return notice(t("Maximum 32 profiles", "配置不能超过 32 个"));
+    return notice(t("Maximum 32 profiles", "配置不能超过 32 个"), "warning");
   pi = config.profiles.push(structuredClone(p)) - 1;
   config.pinned = null;
   choose(pi);
@@ -916,6 +1170,7 @@ function rules(newApp) {
         if (!n || !app || app === "=")
           return notice(
             t("Enter a profile name and a process.", "请填写配置名和进程名。"),
+            "warning",
           );
         if (
           config.profiles.some(
@@ -927,12 +1182,16 @@ function rules(newApp) {
         )
           return notice(
             t("This name or rule already exists.", "该名称或规则已存在。"),
+            "warning",
           );
         if (
           port !== null &&
           (!Number.isInteger(port) || port < 1024 || port > 65535)
         )
-          return notice(t("Port range 1024–65535", "端口范围 1024–65535"));
+          return notice(
+            t("Port range 1024–65535", "端口范围 1024–65535"),
+            "warning",
+          );
         Object.assign(p, {
           name: n,
           app,
@@ -964,12 +1223,7 @@ function rules(newApp) {
       t("Process name", "进程名") +
       '<input id="papp" placeholder="=notepad"></label><label>' +
       t("Window title contains · optional", "窗口标题包含 · 可选") +
-      '<input id="ptitle" placeholder="Camera Raw"></label><p>' +
-      t(
-        "Use = for exact names, | for alternatives. Title rules take priority.",
-        "等号表示完全匹配，用 | 分隔备选词。标题规则优先。",
-      ) +
-      "</p>" +
+      '<input id="ptitle" placeholder="Camera Raw"></label>' +
       (newApp
         ? "<label>" +
           t("Start with", "复制动作自") +
@@ -979,7 +1233,7 @@ function rules(newApp) {
       t("Script permissions", "脚本权限") +
       "</summary><label>" +
       t("Local HTTP port · blank disables", "本机 HTTP 端口 · 留空禁用") +
-      '<input id="port" type="number" min="1024" max="65535" placeholder="127.0.0.1"></label><label><input id="lighting" type="checkbox"> ' +
+      '<input id="port" type="number" min="1024" max="65535" placeholder="1024–65535"></label><label><input id="lighting" type="checkbox"> ' +
       t("Allow deck.led() and deck.rgb()", "允许 deck.led() 和 deck.rgb()") +
       "</label><p>" +
       t(
@@ -997,6 +1251,35 @@ function rules(newApp) {
     b = $("papp").parentNode;
   a.before(pair);
   pair.append(a, b);
+  $("papp").before(
+    helpButton(
+      t("Process matching", "进程匹配"),
+      t(
+        "Choose a recent app or enter a process name. =code matches exactly. chrome|firefox matches either name. Leave out file paths.",
+        "可从最近应用中选择。=code 表示完全匹配，chrome|firefox 表示任选其一。无需填写安装路径。",
+      ),
+    ),
+  );
+  $("ptitle").before(
+    helpButton(
+      t("Window title", "窗口标题"),
+      t(
+        "Use this for a browser tab, terminal or plug-in. Both fields must match. A title rule wins over process-only rules.",
+        "可用于区分浏览器标签页、终端会话或插件。需同时匹配进程与标题，带标题的规则优先。",
+      ),
+    ),
+  );
+  $("content")
+    .querySelector("summary")
+    .append(
+      helpButton(
+        t("Script permissions", "脚本权限"),
+        t(
+          "HTTP sends only to a local port. Script lighting requires USB and is separate from app colors. Both need a matching app, even when pinned.",
+          "HTTP 仅向本机端口发送。脚本灯光仅限 USB，与应用配色分别授权。即使固定配置，也必须匹配前台应用。",
+        ),
+      ),
+    );
   $("pname").value = p.name;
   $("papp").value = p.app;
   $("ptitle").value = p.title;
@@ -1016,7 +1299,6 @@ function rules(newApp) {
     );
 }
 $("add").onclick = () => rules(true);
-$("rules").onclick = () => rules(false);
 $("browse").onclick = browse;
 function welcome(step = 0) {
   const items = [
@@ -1030,8 +1312,8 @@ function welcome(step = 0) {
     [
       t("Connect your pad", "连接你的小键盘"),
       t(
-        "Close the vendor utility. Connect via USB, switch to layer 1 and choose Device setup. Calibrate in order, or assign F13–F18 with the vendor tool. You can explore offline.",
-        "关闭官方工具，用 USB 连接键盘并切到第一层。在设备设置里按顺序校准，或用官方工具设为 F13–F18。也可以先离线体验。",
+        "Close the vendor utility. Connect USB, select layer 1 and set the dial position before calibration.",
+        "关闭官方工具，接入 USB 并切到第一层。先在设备设置中选择旋钮位置，再校准。",
       ),
     ],
     [
@@ -1042,7 +1324,15 @@ function welcome(step = 0) {
       ),
     ],
   ];
-  const [title, desc] = items[step];
+  const [title, body] = items[step];
+  const desc =
+    body +
+    (step === 1 && platform === "windows"
+      ? t(
+          " For Bluetooth, set up layer 3 under Wireless.",
+          "蓝牙请在「无线设置」中设置第三层。",
+        )
+      : "");
   openDialog(
     title,
     '<div class="hero"><span>DialDeck  /  0' +
@@ -1082,33 +1372,87 @@ function welcome(step = 0) {
   );
   $("dialog").dataset.step = step;
 }
-$("help").onclick = () =>
+function userGuide() {
   openDialog(
     t("DialDeck guide", "使用指南"),
-    "<p>" +
-      t(
-        "Select a control to edit. When this window is focused, F13–F18 only highlight the control. Switch to your target app to use auto-saved actions. Closing the window keeps DialDeck in the tray.",
-        "点选动作进行编辑。当前窗口在前台时，F13–F18 仅高亮对应动作。修改自动保存，切到目标应用后执行。关闭窗口后驻留托盘。",
-      ) +
-      "</p><p>" +
-      t(
-        "Export a JSON draft for your agent. Review scripts before confirming import. Hardware and permissions stay local.",
-        "导出 JSON 草稿给你的 Agent。确认导入前请先检查脚本。硬件备份和权限留在本机。",
-      ) +
-      "</p>",
+    '<div id="guideTopics"></div>',
     [
       button(t("Tour", "新手向导"), () => welcome()),
-      button(t("Script API", "脚本 API"), () => apiHelp(false)),
-      button(t("Device", "设备"), devices),
+      button(t("Script API", "脚本参考"), () => apiHelp(false)),
+      button(t("Device settings", "设备设置"), devices, "solid"),
     ],
-    "guide",
+    "handbook",
   );
+  const topics = [
+    [
+      "key",
+      t("Test keys", "按键检测"),
+      t(
+        "Use USB layer 1. Set the dial position under Mini 3 + 1. Here, pressing a pad key only checks its signal.",
+        "有线用第一层。在 Mini 3 + 1 选择旋钮位置。窗口在前台时，按键只做检测。",
+      ),
+      padGuide,
+    ],
+    ...(platform === "windows"
+      ? [
+          [
+            "system",
+            t("Bluetooth", "蓝牙连接"),
+            t(
+              "Set up layer 3 over USB. Pair MINI-KEYBOARD, unplug, switch to layer 3 and press a key.",
+              "用 USB 设置第三层。配对 MINI-KEYBOARD，拔线后切到第三层，按键确认。",
+            ),
+            radioSetup,
+          ],
+        ]
+      : []),
+    [
+      "app",
+      t("Profiles", "应用映射"),
+      t(
+        "Right-click a profile or use … for matching rules, pinning and Everyday actions.",
+        "右键配置或点「…」可编辑规则、固定配置或改用日常映射。",
+      ),
+      browse,
+    ],
+    [
+      "light",
+      t("Lighting", "按键灯光"),
+      t(
+        "USB only. App colors and script lighting are separate opt-ins. Everyday leaves colors unchanged.",
+        "仅限 USB。应用配色和脚本灯光分别授权。日常不改灯。",
+      ),
+      devices,
+    ],
+    [
+      "save",
+      t("Save & share", "保存与分享"),
+      t(
+        "Valid edits auto-save. Export before import, which replaces every profile. Review scripts and renew permissions.",
+        "有效修改自动保存。导入会替换全部配置，请先导出备份、检查脚本，再按需授权。",
+      ),
+    ],
+  ];
+  for (const [icon, title, copy, action] of topics) {
+    const row = action ? button("", action) : document.createElement("div");
+    const text = document.createElement("div");
+    const label = document.createElement("strong"),
+      description = document.createElement("span");
+    label.textContent = title;
+    description.textContent = copy;
+    text.append(label, description);
+    row.append(glyph(icon), text);
+    if (action) row.append(glyph("chevron"));
+    $("guideTopics").append(row);
+  }
+}
+$("help").onclick = userGuide;
 async function apiHelp(insert) {
   const origin = dialogMode;
   try {
     await loadEditor();
   } catch (e) {
-    notice(e.message);
+    notice(e.message, "warning");
     return;
   }
   if (origin !== dialogMode) return;
@@ -1116,18 +1460,34 @@ async function apiHelp(insert) {
     t("Script reference", "脚本参考"),
     "<p>" +
       t(
-        "Ctrl+Space or Alt+/ opens completion. Enter or Tab inserts a suggestion. Tab moves between arguments. Hover a method for help.",
-        "Ctrl+空格或 Alt+/ 呼出补全，回车或 Tab 插入，Tab 切换参数。悬停方法名查看帮助。",
+        "Type deck. or ctx. for suggestions. Tab fills arguments. Hover for help.",
+        "输入 deck. 或 ctx. 查看补全，Tab 切换参数，悬停查看说明。",
       ) +
       "</p><p>" +
       t(
-        "state is shared by the six actions until save or restart. Preview starts empty and does not send anything. Only use trusted scripts.",
-        "state 在六个动作间共享，保存或重启清空。试运行从空状态开始，不发送任何动作。只运行可信脚本。",
+        "Test starts with empty state and sends nothing. Only run trusted scripts.",
+        "试运行使用空状态，不执行动作。只运行可信脚本。",
       ) +
-      '</p><div id="docs"></div>',
+      '</p><input id="findAPI" type="search" autocomplete="off" spellcheck="false"><div id="docs"></div><p id="noAPI" hidden></p>',
     [button(t("Done", "完成"), closeDialog)],
-    "guide",
+    "reference",
   );
+  $("findAPI").placeholder = t(
+    "Find a method, argument or example",
+    "搜索方法、参数或示例",
+  );
+  $("findAPI").ariaLabel = $("findAPI").placeholder;
+  txt("noAPI", t("No matching entries", "没有匹配的条目"));
+  $("findAPI").oninput = () => {
+    const q = $("findAPI").value.toLowerCase().trim();
+    let count = 0;
+    for (const node of $("docs").children) {
+      node.hidden = !node.textContent.toLowerCase().includes(q);
+      if (!node.hidden) count++;
+    }
+    $("docs").scrollTop = 0;
+    $("noAPI").hidden = count > 0;
+  };
   for (const d of deckDocs) {
     const node = editor.help(d, zh);
     if (insert && d.group === "deck")
@@ -1218,7 +1578,6 @@ function orientationPicker() {
         config.knob_left = left;
         orientation();
         changed();
-        keyCodeLabel();
       },
     );
     const icon = document.createElement("i");
@@ -1230,16 +1589,6 @@ function orientationPicker() {
   $("diagnostic").after(area);
   orientation();
 }
-function keyCodeLabel() {
-  const wireless = recentLayers === 4 || wirelessOnly();
-  txt(
-    "fkey",
-    wireless ? "L3 · F" + (6 + positionOf(ki)) : "F" + (13 + positionOf(ki)),
-  );
-  $("fkey").title = wireless
-    ? "Ctrl + Shift + Alt + F" + (6 + positionOf(ki))
-    : "";
-}
 function layerLabel() {
   const layers = [1, 2, 3]
     .filter((n) => recentLayers & (1 << (n - 1)))
@@ -1249,20 +1598,8 @@ function layerLabel() {
       ? t("Bluetooth · L3", "蓝牙 · 第 3 层")
       : t("Bluetooth", "蓝牙已连接");
   if (!device.codes) return t("Offline", "未连接");
-  if (!layers || recentLayers === 7) return t("Layer unknown", "层号待检测");
-  return t("Last L" + layers, "上次检测 " + layers + " 层");
-}
-function signalLabel(i) {
-  return (
-    "F" + ((recentLayers === 4 || wirelessOnly() ? 6 : 13) + positionOf(i))
-  );
-}
-function syncSignals() {
-  if (dialogMode !== "padGuide") return;
-  [...$("testKeys").children].forEach(
-    (chip, i) => (chip.querySelector("b").textContent = signalLabel(i)),
-  );
-  txt("padLayer", layerLabel());
+  if (!layers || recentLayers === 7) return t("USB connected", "USB 已连接");
+  return t("USB · Layer " + layers, "USB · 第 " + layers + " 层");
 }
 function resetGuide() {
   for (const chip of $("testKeys").children) chip.className = "";
@@ -1275,24 +1612,25 @@ function resetGuide() {
   txt("padLayer", layerLabel());
 }
 function showSignal(code, down) {
-  const fn = code >= 104 && code <= 115;
-  if (!fn && (code < 4 || code > 29)) return;
-  const note = fn
-    ? "F" + (code - (recentLayers === 4 ? 98 : 91))
-    : String.fromCharCode(code + 61);
+  if (code < 104 || code > 109) {
+    txt("padSignal", t("Check the layer switch", "请检查切层键"));
+    return;
+  }
   const i = positionOf(code - 104);
-  if (i >= 0 && i < 6)
-    $("testKeys").children[i].className = down ? "pressing" : "received";
-  const state = down ? t("down", "按下") : t("up", "松开");
-  txt(
-    "padSignal",
-    note + " · " + state + (fn ? "" : t(" · Check the layer", " · 请核对层号")),
-  );
+  const turn = i === 3 || i === 5;
+  const chip = $("testKeys").children[i];
+  chip.className = down && !turn ? "pressing" : "received";
+  const state = turn
+    ? t("Detected", "已检测")
+    : down
+      ? t("Pressed", "已按下")
+      : t("Released", "已松开");
+  txt("padSignal", controls[i] + " · " + state);
   txt("padLayer", layerLabel());
 }
 function padGuide() {
   openDialog(
-    t("Physical keys", "实体按键指南"),
+    t("Test keys", "按键检测"),
     '<div id="padDrawing" aria-hidden="true"><b>1</b><b>2</b><b>3</b><div class="indicators"><i></i><i></i><i></i></div><i class="dialFace"></i></div>' +
       '<div id="signalPanel"><div class="row"><strong id="padSignal" role="status"></strong><span id="padLayer"></span></div><div id="testKeys"></div></div>' +
       '<div class="guideNotes"></div>',
@@ -1302,20 +1640,18 @@ function padGuide() {
     ],
     "padGuide",
   );
-  controls.forEach((label, i) => {
+  controls.forEach((label) => {
     const chip = document.createElement("span");
     chip.textContent = label;
-    const key = document.createElement("b");
-    key.textContent = signalLabel(i);
-    chip.append(key);
+    chip.append(glyph("check"));
     $("testKeys").append(chip);
   });
   for (const [label, detail] of [
     [
       t("Layer switch", "切层键"),
       t(
-        "Tap to switch, then press a key. Check the three dots if two layers match.",
-        "短按切层，再按键检测。同码层看旋钮旁的三颗指示灯。",
+        "Press the layer switch, then test a key. If two layers match, check the indicator lights.",
+        "短按切层键后再试。若显示多个层号，请看旋钮旁的指示灯。",
       ),
     ],
     [
@@ -1341,11 +1677,33 @@ function padGuide() {
     row.append(heading, copy);
     document.querySelector(".guideNotes").append(row);
   }
+  $("padLayer").title = t(
+    "Based on the most recent key signal. Switching layers alone sends no signal.",
+    "根据最近一次按键信号判断，切层本身不发送信号。",
+  );
   resetGuide();
   send("inspect", { enabled: true });
 }
 $("layer").onclick = padGuide;
+function batteryStatus() {
+  const el = $("charge");
+  el.hidden = !wirelessOnly();
+  if (el.hidden) return;
+  const known = Number.isInteger(battery) && battery >= 0 && battery <= 100;
+  const level = known ? battery + "%" : "—";
+  el.classList.toggle("low", known && battery <= 20);
+  $("chargeFill").setAttribute(
+    "width",
+    known && battery > 0 ? Math.max(1.6, battery * 0.17) : 0,
+  );
+  txt("chargeText", level);
+  el.title = known
+    ? t("Windows battery estimate", "Windows 上报的电量")
+    : t("Battery unavailable", "设备未上报电量");
+  el.ariaLabel = el.title + " " + level;
+}
 function status() {
+  batteryStatus();
   const connected = !!device.codes || bluetooth,
     ready =
       !!device.codes &&
@@ -1353,27 +1711,20 @@ function status() {
 
   txt(
     "connection",
-    !device.codes && bluetooth
-      ? layerLabel()
+    wirelessOnly()
+      ? t("BLE", "蓝牙")
       : ready
-        ? platform === "windows"
-          ? layerLabel()
-          : t("Configured", "已连接 · 已配置")
+        ? t("USB connected", "USB 已连接")
         : connected
-          ? t("Setup needed", "已连接 · 待设置")
-          : t("Offline", "未连接 · 离线编辑"),
+          ? t("Setup needed", "待设置")
+          : t("Offline", "未连接"),
   );
-  $("connection").title = ready
-    ? t(
-        "Layer 1 configured. Press a key to check the last signal.",
-        "第一层已配置。按下小键盘后显示最近检测到的层。",
-      )
+  $("device").title = wirelessOnly()
+    ? t("Bluetooth connected", "蓝牙已连接")
     : "";
-  $("dot").style.background =
-    connected && (!recentLayers || recentLayers & 5) ? "#c5f378" : "#edb057";
-  keyCodeLabel();
-  $("setupbar").hidden = ready || (wirelessOnly() && recentLayers === 4);
-  syncSignals();
+  $("dot").style.background = connected ? "#c5f378" : "#edb057";
+  $("setupbar").hidden = ready || wirelessOnly();
+  if (dialogMode === "padGuide") txt("padLayer", layerLabel());
   if ($("lighting")) $("lighting").disabled = wirelessOnly();
   if (dialogMode === "lights" || dialogMode === "scenes") {
     $("content").classList.toggle("locked", wirelessOnly());
@@ -1383,14 +1734,9 @@ function status() {
   }
   txt(
     "hint",
-    !device.codes && bluetooth
-      ? t(
-          "Bluetooth · Switch to layer 3, then press a key.",
-          "蓝牙模式 · 切到第三层后按一下键",
-        )
-      : connected
-        ? t("Six controls need calibration.", "请校准六个动作。")
-        : t("Connect the pad via USB.", "请用 USB 连接小键盘。"),
+    connected
+      ? t("Calibrate the six controls.", "请校准六个动作。")
+      : t("Connect the pad via USB.", "请用 USB 连接小键盘。"),
   );
   txt("setup", t("Device setup ↗", "设置设备 ↗"));
 }
@@ -1473,7 +1819,7 @@ function devices() {
       () => confirmWrite(true),
       "danger",
     );
-    restore.title = t("Removes F13–F18", "移除 F13–F18 映射");
+    restore.title = t("Restore the original USB controls", "恢复原始有线键位");
     btns.push(restore);
   }
   if (
@@ -1486,7 +1832,7 @@ function devices() {
     );
   openDialog("Mini 3 + 1", '<p id="diagnostic"></p>', btns, "device");
   lightControls();
-  const guide = button(t("Key guide & test", "按键指南与检测"), padGuide);
+  const guide = button(t("Test keys", "按键检测"), padGuide);
   guide.id = "padLink";
   guide.prepend(glyph("key"));
   $("diagnostic").after(guide);
@@ -1500,10 +1846,7 @@ function deviceSummary() {
   if (!device.codes && bluetooth) {
     txt(
       "diagnostic",
-      t(
-        "Bluetooth · Layer 3 · Lighting disabled",
-        "蓝牙已连接 · 使用第三层 · 灯光已禁用",
-      ),
+      t("Bluetooth · Lighting disabled", "蓝牙已连接 · 灯光已禁用"),
     );
     return;
   }
@@ -1512,11 +1855,7 @@ function deviceSummary() {
     message(device.error) ||
       (!device.codes
         ? t("Connect via USB", "请连接 USB")
-        : [
-            "USB",
-            layerLabel(),
-            device.backup ? t("Keys backed up", "键位已备份") : null,
-          ]
+        : ["USB", device.backup ? t("Keys backed up", "键位已备份") : null]
             .filter(Boolean)
             .join("  ·  ")),
   );
@@ -1597,7 +1936,19 @@ function confirmWrite(restore) {
   );
 }
 window.receive = async (m) => {
+  if (m.battery !== undefined) {
+    battery = m.battery;
+    batteryStatus();
+  }
   if (m.bluetooth !== undefined) {
+    if (started && !m.config && bluetooth !== m.bluetooth)
+      notice(
+        m.bluetooth
+          ? t("Bluetooth connected", "蓝牙已连接")
+          : t("Bluetooth disconnected", "蓝牙已断开"),
+        "bluetooth",
+        "bluetooth",
+      );
     bluetooth = m.bluetooth;
     if (config && !m.config) {
       status();
@@ -1657,7 +2008,7 @@ window.receive = async (m) => {
     lightWaitUntil = performance.now() + m.lighting.wait;
     lightPending = false;
     updateLightControls();
-    if (m.lightError) notice(m.lightError);
+    if (m.lightError) notice(m.lightError, "warning");
     else if (m.manualLight && dialogMode === "lights") {
       notice(t("Palette sent", "配色已发送"));
     } else if (m.manualLight && dialogMode !== "device")
@@ -1677,7 +2028,7 @@ window.receive = async (m) => {
   if (m.device) {
     const wasConnected = !!device.codes;
     device = m.device;
-    if (!device.codes) recentLayers = 0;
+    if (!device.codes && !bluetooth) recentLayers = 0;
     if (dialogMode === "padGuide") resetGuide();
     status();
     live();
@@ -1692,11 +2043,12 @@ window.receive = async (m) => {
         );
       }
       if (wasConnected !== !!device.codes)
-        txt(
-          "activity",
+        notice(
           device.codes
             ? t("USB connected", "USB 已连接")
             : t("USB disconnected", "USB 已断开"),
+          "usb",
+          "usb",
         );
     }
     if (dialogMode === "device") devices();
@@ -1749,6 +2101,21 @@ window.receive = async (m) => {
       $("script").click();
       await loadEditor();
       if (!deferred) throw Error("Editor was not deferred");
+      await apiHelp(true);
+      if (
+        deckDocs.length !== 17 ||
+        $("docs").children.length !== 17 ||
+        deckDocs.some((d) => !d.en || !d.zh)
+      )
+        throw Error("Incomplete API reference");
+      $("findAPI").value = "rgb";
+      $("findAPI").oninput();
+      if (
+        !$("docs").querySelector(".tip:not([hidden]) code") ||
+        getComputedStyle($("docs").querySelector("code")).userSelect !== "none"
+      )
+        throw Error("API reference selection");
+      closeDialog();
       const first = editor.view;
       select(1);
       if (editor || document.querySelector(".cm-editor"))
@@ -1796,7 +2163,8 @@ window.receive = async (m) => {
       ) + problem;
     txt("preview", detail);
     $("preview").classList.add("error");
-    if (!document.activeElement?.closest("#code,#key")) notice(detail);
+    if (!document.activeElement?.closest("#code,#key"))
+      notice(detail, "warning", "saveError", 5500);
     if (quitPending) {
       quitPending = false;
       send("show");
@@ -1809,6 +2177,7 @@ window.receive = async (m) => {
   }
   if (m.hidden) {
     hidden = true;
+    clearNotices();
     dismissMenu();
     if (!problem) flush();
     closeDialog();
@@ -1847,25 +2216,30 @@ window.receive = async (m) => {
     const el = $("list").children[m.hit];
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 300);
-    txt(
-      "activity",
-      controls[m.hit] +
-        " · F" +
-        ((recentLayers === 4 ? 6 : 13) + positionOf(m.hit)),
-    );
+    if (!m.activity && dialogMode !== "padGuide")
+      notice(
+        [controls[m.hit], name(profile().bindings[m.hit].label)]
+          .filter(Boolean)
+          .join(" · "),
+        "key",
+        "input",
+        1800,
+      );
   }
-  if (m.notice) notice(m.notice);
+  if (m.notice) notice(m.notice, "help");
   if (m.activity)
-    txt(
-      "activity",
+    notice(
       m.activity
         .split(" · ")
         .map((x) => name(x.trim()))
         .join(" · "),
+      "key",
+      "input",
+      2200,
     );
   if (m.error) {
     if ($("software")) $("software").checked = !!config.software_rendering;
-    notice(m.error);
+    notice(m.error, "warning", "", 5500);
     $("preview").classList.add("error");
     txt("preview", message(m.error));
     $("setup").disabled = $("device").disabled = false;
@@ -1874,6 +2248,11 @@ window.receive = async (m) => {
   if (m.preview) {
     $("preview").classList.remove("error");
     const p = m.preview;
+    const ledStatus = wirelessOnly()
+      ? t(" (skipped on Bluetooth)", "（蓝牙已跳过）")
+      : profile().lighting
+        ? ""
+        : " 🔒";
     txt(
       "preview",
       [
@@ -1881,9 +2260,9 @@ window.receive = async (m) => {
           ? p.rgb
               .map((rgb, i) => (rgb ? i + 1 + " · " + colorText(rgb) : ""))
               .filter(Boolean)
-              .join("  ") + (profile().lighting ? "" : " 🔒")
+              .join("  ") + ledStatus
           : p.led != null
-            ? "LED " + p.led + (profile().lighting ? "" : " 🔒")
+            ? "LED " + p.led + ledStatus
             : "",
         p.http
           ? "HTTP " + JSON.stringify(p.http) + (profile().port ? "" : " 🔒")

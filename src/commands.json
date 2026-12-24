@@ -1,0 +1,33 @@
+{
+  "agents": {
+    "codex": {
+      "attention": "Mod+Alt+A",
+      "review": "Ctrl+Shift+G",
+      "new": "Mod+N",
+      "previous": "Ctrl+Shift+Tab",
+      "next": "Ctrl+Tab",
+      "commands": "Mod+Shift+P",
+      "effort": "Ctrl+Shift+M"
+    },
+    "claude": {
+      "search": "Mod+K",
+      "new": "Mod+N"
+    },
+    "antigravity": {
+      "search": "Mod+K",
+      "files": "Mod+P",
+      "commands": "Mod+Shift+P",
+      "focus": "Mod+L",
+      "model": "Mod+Slash",
+      "terminal": "Mod+J"
+    }
+  },
+  "media": [
+    "VolumeUp",
+    "VolumeDown",
+    "Mute",
+    "PlayPause",
+    "NextTrack",
+    "PrevTrack"
+  ]
+}

@@ -71,7 +71,7 @@ function appLights() {
     text.textContent = name(p.name);
     const status = document.createElement("small");
     status.textContent = p.disabled
-      ? t("Using Everyday", "使用日常")
+      ? t("Using Everyday", "沿用日常")
       : p.scene?.enabled
         ? t("On entry", "切入时应用")
         : t("Off", "未启用");
@@ -133,10 +133,28 @@ function editLights(index = 0) {
     label.className = "onEntry";
     label.innerHTML = '<input type="checkbox" id="onEntry">';
     label.append(t("Apply on entry", "切入时应用"));
+    label.append(
+      helpButton(
+        t("Apply on entry", "切入时应用"),
+        t(
+          "Automatic mode applies these colors after you stay in the app for 1.2 seconds. Switching to Everyday keeps them. USB only.",
+          "自动模式下在目标应用停留 1.2 秒后换色。切回日常会保留上次配色。仅限 USB。",
+        ),
+      ),
+    );
     state.replaceWith(label);
     $("onEntry").checked = !!target.scene?.enabled;
   }
   txt("linkCaption", t("Link brightness", "联动亮度"));
+  $("linkCaption").after(
+    helpButton(
+      t("Link brightness", "联动亮度"),
+      t(
+        "Move the slider to adjust brightness on all three keys without replacing their colors. Match all also copies color and power.",
+        "滑块同时调整三个按键的亮度，保留各自颜色。「同步到全部」还会复制颜色和开关状态。",
+      ),
+    ),
+  );
   txt("levelLabel", t("Brightness", "亮度"));
   txt("sameColor", t("Match all", "同步到全部"));
   txt(

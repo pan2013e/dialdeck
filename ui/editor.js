@@ -31,20 +31,26 @@ import {
 } from "@codemirror/autocomplete";
 import { oneDark } from "@codemirror/theme-one-dark";
 
+import commands from "../src/commands.json";
+import { syntaxTree } from "@codemirror/language";
+const { agents, media } = commands;
+const agentList = Object.entries(agents)
+  .map(([app, actions]) => app + " · " + Object.keys(actions).join(", "))
+  .join("\n");
 const api = [
   [
     "key",
     "key(chord: string)",
     "key('${Mod+K}')",
-    "Send a shortcut. Mod means Cmd on Mac and Ctrl elsewhere.",
-    "发送组合键，Mod 在 Mac 为 Cmd，在其他系统为 Ctrl。",
+    "Send one shortcut to the foreground application.",
+    "向前台应用发送一次快捷键。",
   ],
   [
     "agent",
     "agent(action: string)",
     "agent('${review}')",
-    "Use a shortcut in the active agent. Codex: attention, review, new, next, previous, commands, effort. Claude: search, new. Antigravity: search, files, commands, focus, model, terminal.",
-    "调用当前 Agent 的快捷键。Codex 支持 attention、review、new、next、previous、commands、effort。Claude 支持 search、new。Antigravity 支持 search、files、commands、focus、model、terminal。",
+    "Uses the foreground app, even when pinned.\n" + agentList,
+    "按实际前台进程选择动作，固定配置时也一样。\n" + agentList,
   ],
   [
     "sequence",
@@ -71,43 +77,43 @@ const api = [
     "scroll",
     "scroll(lines: number)",
     "scroll(${ctx.delta})",
-    "Vertical scroll from −20 to 20. Positive scrolls down.",
-    "垂直滚动 −20 至 20，正数向下。",
+    "Integer from −20 to 20. Positive scrolls down.",
+    "垂直滚动 −20 至 20 行，取整数，正数向下。",
   ],
   [
     "media",
     "media(name: string)",
     "media('${PlayPause}')",
-    "VolumeUp, VolumeDown, Mute, PlayPause, NextTrack, PrevTrack.",
-    "音量、静音、播放及切歌。VolumeUp、VolumeDown、Mute、PlayPause、NextTrack、PrevTrack。",
+    media.join(", "),
+    "音量、静音、播放及切歌。" + media.join("、"),
   ],
   [
     "show",
     "show(message: string)",
     "show('${Ready}')",
-    "Update the activity line. Last call wins, maximum 300 bytes.",
-    "更新底部状态，最后一次有效，最多 300 字节。",
+    "Show a brief notification in the open panel. Last call wins, up to 300 UTF-8 bytes.",
+    "在打开的面板右下角显示通知。最后一次调用有效，最多 300 个 UTF-8 字节。",
   ],
   [
     "http",
     "http(event: string, data?: JSON)",
     "http('${focus}', { input: ctx.input })",
-    "Send one JSON event to the configured local bridge. Opt-in per matching app. No response access.",
-    "向已授权的本地端口发送一个 JSON 事件，仅限匹配的应用。无返回值。",
+    "One local POST per trigger on a matching rule. Event 1–80 bytes, JSON ≤4096 bytes, 250 ms cooldown. Enable the port in Rules.",
+    "在匹配规则中授权本机端口。每次限一个事件，名称 1–80 字节，JSON 最多 4096 字节，间隔 250 毫秒。",
   ],
   [
     "rgb",
     "rgb(key: 1 | 2 | 3 | 'all', hex: string | null)",
     "rgb(${1}, '${#0088FF}')",
-    "Set one key or all to #RRGGBB. null turns a key off. Requires per-app lighting permission.",
-    "按键 1–3 或 all。颜色为 #RRGGBB，null 关灯。需要应用灯光权限。",
+    "Keys count from the left. Use #RRGGBB or null for off. Calls merge. Do not mix with led(). USB only, script permission required, 5 s cooldown.",
+    "从左到右编号。#RRGGBB 设色，null 关灯。多次调用合并，不能与 led() 混用。需脚本授权，间隔 5 秒，蓝牙跳过。",
   ],
   [
     "led",
     "led(mode: number)",
     "led(${1})",
-    "Experimental hardware effect 0–5. Requires per-app permission. May persist. Never available in Everyday.",
-    "实验性硬件灯效 0–5。必须按应用授权，可能持久化。日常配置禁用。",
+    "0 off, 1 static, 2–5 experimental. Requires script lighting permission on a matching app. USB only, 5 s cooldown. Do not mix with rgb().",
+    "0 关灯，1 常亮，2–5 为实验灯效。需命中应用并授权脚本灯光，间隔 5 秒。蓝牙跳过，不能与 rgb() 混用。",
   ],
 ].map(([name, signature, insert, en, zh]) => ({
   name,
@@ -134,8 +140,8 @@ const fields = [
   [
     "input",
     "string",
-    "key1, key2, key3, left, press, right.",
-    "key1、key2、key3、left、press、right。",
+    "key1–key3 count from the left in either orientation. Dial events are left, press and right.",
+    "key1、key2、key3 始终从左到右编号。旋钮左转、按下、右转对应 left、press、right。",
   ],
   [
     "delta",
@@ -151,12 +157,20 @@ const fields = [
   zh,
   group: "ctx",
 }));
-window.deckDocs = [...api, ...fields];
+const shared = {
+  name: "state",
+  signature: "state: object",
+  group: "",
+  insert: "state",
+  en: "Shared by all six controls in this profile. Up to 4096 JSON bytes. Saving mappings or restarting clears state. Test starts empty.",
+  zh: "当前配置的六个动作共享，JSON 上限 4096 字节。保存映射或重启后清空，试运行从空状态开始。",
+};
+window.deckDocs = [...api, ...fields, shared];
 function help(d, zh) {
   const dom = document.createElement("div");
   dom.className = "tip";
   const code = document.createElement("strong");
-  code.textContent = d.group + "." + d.signature;
+  code.textContent = (d.group ? d.group + "." : "") + d.signature;
   dom.append(code, document.createElement("br"), zh ? d.zh : d.en);
   if (d.group === "deck") {
     const sample = document.createElement("code");
@@ -165,9 +179,90 @@ function help(d, zh) {
   }
   return dom;
 }
-window.mountEditor = (parent, onChange, isZh) => {
+// Use the edited profile for suggestions. Runtime dispatch always checks
+// the actual foreground process, including when the profile is pinned.
+function choicesFor(method, app) {
+  if (method === "agent") {
+    const list = Object.hasOwn(agents, app)
+      ? [[app, agents[app]]]
+      : Object.entries(agents);
+    const choices = new Map();
+    for (const [process, actions] of list)
+      for (const [action, key] of Object.entries(actions)) {
+        const detail = process + " · " + key;
+        choices.set(
+          action,
+          choices.has(action) ? choices.get(action) + " / " + detail : detail,
+        );
+      }
+    return [...choices].map(([label, detail]) => ({
+      label,
+      detail,
+      type: "enum",
+    }));
+  }
+  if (method === "media")
+    return media.map((label) => ({ label, type: "enum" }));
+  return null;
+}
+function valueOptions(context, app, zh, systemChord) {
+  const match = context.matchBefore(
+    /\bdeck\.(?:media|agent|rgb|led)\(\s*['"]?\w*/,
+  );
+  if (!match) return null;
+  const [, method, quote, part] = match.text.match(
+    /deck\.(\w+)\(\s*(['"]?)(\w*)$/,
+  );
+  const from = context.pos - part.length;
+  const quoted = (label) => (quote ? label : "'" + label + "'");
+  let options = choicesFor(method, app)?.map((o) => ({
+    ...o,
+    detail: o.detail ? systemChord(o.detail) : undefined,
+    apply: quoted(o.label),
+  }));
+  if (method === "rgb") {
+    options = quote
+      ? [{ label: "all", type: "enum" }]
+      : ["1", "2", "3", "all"].map((label, i) => ({
+          label,
+          type: "enum",
+          apply: i === 3 ? quoted(label) : label,
+          detail: (zh
+            ? ["左", "中", "右", "全部"]
+            : ["Left", "Middle", "Right", "All"])[i],
+        }));
+  }
+  if (method === "led" && !quote)
+    options = Array.from({ length: 6 }, (_, i) => ({
+      label: String(i),
+      type: "enum",
+      detail:
+        (zh ? ["关灯", "常亮"] : ["Off", "Static"])[i] ??
+        (zh ? "实验灯效" : "Experimental"),
+    }));
+  return options ? { from, validFor: /^\w*$/, options } : null;
+}
+window.mountEditor = (
+  parent,
+  onChange,
+  isZh,
+  processName = () => "",
+  systemChord = (s) => s,
+) => {
+  const entry = (d) => {
+    const insert =
+      d.name === "agent" && ["claude", "antigravity"].includes(processName())
+        ? d.insert.replace("review", "search")
+        : d.insert;
+    return { ...d, insert: systemChord(insert) };
+  };
   function complete(context) {
-    const before = context.matchBefore(/(?:deck|ctx)\.\w*/);
+    const node = syntaxTree(context.state).resolveInner(context.pos, -1);
+    if (/Comment/.test(node.name)) return null;
+    const argument = valueOptions(context, processName(), isZh(), systemChord);
+    if (argument) return argument;
+    if (/String|TemplateString/.test(node.name)) return null;
+    const before = context.matchBefore(/\b(?:deck|ctx)\.\w*/);
     if (before) {
       const group = before.text.split(".")[0];
       return {
@@ -177,8 +272,8 @@ window.mountEditor = (parent, onChange, isZh) => {
           label: d.name,
           type: group === "ctx" ? "property" : "function",
           detail: d.signature.slice(d.name.length),
-          info: () => help(d, isZh()),
-          apply: snippet(d.insert),
+          info: () => help(entry(d), isZh()),
+          apply: snippet(entry(d).insert),
         })),
       };
     }
@@ -199,7 +294,11 @@ window.mountEditor = (parent, onChange, isZh) => {
         "JSON",
         "String",
         "Number",
-      ].map((label) => ({ label, type: "variable" })),
+      ].map((label) => ({
+        label,
+        type: "variable",
+        info: label === "state" ? () => help(shared, isZh()) : undefined,
+      })),
     };
   }
   const hover = hoverTooltip(
@@ -216,7 +315,7 @@ window.mountEditor = (parent, onChange, isZh) => {
             pos: start,
             end,
             above: true,
-            create: () => ({ dom: help(d, isZh()) }),
+            create: () => ({ dom: help(entry(d), isZh()) }),
           };
       }
       return null;
@@ -290,6 +389,6 @@ window.mountEditor = (parent, onChange, isZh) => {
         "Ctrl + Space  ·  Tab ↹";
     },
     view,
-    help,
+    help: (d, zh) => help(entry(d), zh),
   };
 };

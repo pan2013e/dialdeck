@@ -172,7 +172,11 @@ pub fn canonical(path: &str, name: &str) -> String {
         return "codex".into();
     }
     if exe.is_empty() {
-        name.to_lowercase()
+        name.trim()
+            .to_lowercase()
+            .trim_end_matches(".exe")
+            .trim_end_matches(".app")
+            .to_owned()
     } else {
         exe.into()
     }
@@ -448,9 +452,10 @@ pub fn plan(b: &Binding, app: &str, profile: &str, index: usize, state: &Value) 
         "platform": std::env::consts::OS
     });
     let code = format!(
-        "({})({ctx},{state},{})",
+        "({})({ctx},{state},{},{})",
         include_str!("runtime.js").trim().trim_end_matches(';'),
-        serde_json::to_string(&b.script)?
+        serde_json::to_string(&b.script)?,
+        include_str!("commands.json")
     );
     let output = js(&code)?;
     ensure!(output.len() < 16384, "脚本结果超长");
@@ -548,6 +553,8 @@ mod tests {
             "codex"
         );
         assert_eq!(canonical("ChatGPT.exe", ""), "chatgpt");
+        assert_eq!(canonical("", " MyEditor.EXE "), "myeditor");
+        assert_eq!(canonical("", "Example.app"), "example");
         assert_eq!(canonical("/Applications/Codex.app", ""), "codex");
         assert_eq!(c.select("Photoshop", "Camera Raw 18"), 2);
         assert_eq!(c.select("Photoshop", "file.psd"), 3);
@@ -556,6 +563,43 @@ mod tests {
         c.pinned = Some(0);
         assert_eq!(c.select("codex", ""), 0);
     }
+    #[test]
+    fn reference_matches_runtime() {
+        let b = Binding {
+            label: String::new(),
+            key: String::new(),
+            script: "state.api=Object.keys(deck);state.fields=Object.keys(ctx)".into(),
+        };
+        let state = plan(&b, "codex", "Demo", 0, &json!({})).unwrap().state;
+        let reference = include_str!("../docs/API.md");
+        let hints = include_str!("../ui/editor.js");
+        for (group, key) in [("deck", "api"), ("ctx", "fields")] {
+            for method in state[key].as_array().unwrap() {
+                let name = method.as_str().unwrap();
+                assert!(
+                    reference.contains(&format!("{group}.{name}")),
+                    "Reference missing {name}"
+                );
+                assert!(
+                    hints.contains(&format!("{name:?}")),
+                    "Editor missing {name}"
+                );
+            }
+        }
+        let commands: Value = serde_json::from_str(include_str!("commands.json")).unwrap();
+        for (app, actions) in commands["agents"].as_object().unwrap() {
+            for (name, key) in actions.as_object().unwrap() {
+                assert!(reference.contains(name));
+                let b = Binding {
+                    script: format!("deck.agent('{name}')"),
+                    ..b.clone()
+                };
+                let test = plan(&b, app, "Demo", 0, &json!({})).unwrap();
+                assert_eq!(test.steps, [Step::Key(key.as_str().unwrap().to_owned())]);
+            }
+        }
+    }
+
     #[test]
     fn saved_configuration() {
         let mut c = catalog();

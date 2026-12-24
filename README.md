@@ -2,7 +2,7 @@
 
 [![Desktop](https://github.com/pan2013e/dialdeck/actions/workflows/build.yml/badge.svg)](https://github.com/pan2013e/dialdeck/actions/workflows/build.yml)
 
-A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same six controls different jobs in each app. Runs locally with an embedded JavaScript editor. English and Simplified Chinese follow your system language.
+A lightweight Rust controller for a three-key macropad with a dial. Supports USB and, on Windows, the tested Bluetooth model. Give the same six controls different jobs in each app. Runs locally with an embedded JavaScript editor. English and Simplified Chinese follow your system language.
 
 [中文指南](#中文指南) · [Rust 实现要点](docs/RUST.md) · [JavaScript API](docs/API.md) · [Example profile](examples/portable.json) · [Agent skill](.agents/skills/dialdeck/SKILL.md)
 
@@ -14,7 +14,7 @@ A lightweight Rust controller for a 3-key, 1-dial USB macropad. Give the same si
 
 1. **Install.** On Windows x64, quit any previous copy from its tray menu. Run DialDeck Setup for your user account and open DialDeck from Start. Or extract the entire portable ZIP and keep `WebView2Loader.dll` beside the EXE. Requires WebView2 Runtime. Builds here are unsigned. Uninstall from Settings → Apps. Your mappings and restore data remain in your user profile.
 2. **Explore.** First launch offers a tour. Set language from the lower left, reopen the tour through Guide. Edit offline if the pad is disconnected. Only Everyday is enabled on a fresh profile. Older local profiles are retained.
-3. **Prepare the device.** Close the vendor tool and connect via USB. On layer 1, use its tool to set the three keys to F13, F14, F15 and the dial to F16 left, F17 press, F18 right. Alternatively open Device setup → Calibrate. See the hardware notes before confirming a write.
+3. **Prepare the device.** Close the vendor tool and connect via USB. Select layer 1. In Mini 3 + 1, set the dial position and choose Calibrate. Already configured pads can go straight to Test keys. See the hardware notes before confirming a write.
 4. **Check input.** With DialDeck focused, press each key and turn the dial one detent at a time. Check the highlighted action. Test previews shortcuts and script effects without sending them. Valid edits apply automatically. An invalid shortcut or script leaves the previous valid mapping active. To actually use an action, focus the destination app. Closing the window keeps the app in the tray where supported. Pause suspends output.
 5. **Make it yours.** Select a control, choose a common action or record a chord. Select JavaScript for code. Type `deck.` for suggestions and hover a function for its signature. The API reference includes insertable examples. Expand the editor for longer scripts.
 
@@ -60,7 +60,13 @@ Choose **Add app** to browse presets for your OS. The catalog below lists all pl
 
 For example, select `code` under Recent apps to fill in `=code`. Choose VS Code under Start with, select **Add profile** and wait for **Auto-saved**.
 
-**Use default** disables a rule while preserving its controls. Enable restores it. The change is saved immediately. A disabled winning rule goes directly to Everyday. Pin Everyday in Mode to use a single layout everywhere, or pick Automatic to resume matching. Editing a profile does not pin it. Reset profile resets only its actions. Use **Delete** in the header, or right-click a profile and confirm deletion. Everyday cannot be deleted.
+**Profile menu** — Right-click the profile in the sidebar, right-click the header or select **…**. Choose **Matching rules…** to edit the process and title. **Use Everyday for this app** keeps the six actions but sends matching windows to Everyday. **Restore custom mapping** re-enables them. Pin a profile to override matching. Choose Automatic in Mode to resume switching. Disabling a different profile preserves your pin.
+
+**Reset all six actions…** restores the matching preset or copies Everyday for a custom app. Resetting Everyday restores its built-in defaults. Rules are kept. **Delete profile…** asks for confirmation and is unavailable for Everyday.
+
+![Profile menu](docs/screenshots/en-profileMenu.webp)
+
+![Help next to the process rule](docs/screenshots/en-hintProcess.webp)
 
 ### Try a script
 
@@ -70,9 +76,15 @@ Select **Codex → Press dial → JavaScript** and type `deck.`. The menu shows 
 
 ### Switching, input and menus
 
-The Mode panel names the active profile. Hover it to check the process match. In Automatic mode the editor follows foreground apps when there are no pending edits, dialogs or shortcut recordings. Windows receives device change notifications. The fallback USB check runs every 1.2 seconds with the panel open and every 12 seconds after Windows releases the panel. Reconnecting only reads device settings.
+The Mode panel names the active profile. Hover it to check the process match. In Automatic mode the editor follows foreground apps when there are no pending edits, dialogs or shortcut recordings. Windows receives device change notifications. Windows also checks for missed changes every 12 seconds with the panel open or 30 seconds when parked. Other systems poll every 1.2 seconds. Reconnecting only reads device settings.
 
-Key presses and dial pushes trigger on the first edge and ignore bounce for 24 ms. Turn events have a separate 5 ms filter in each direction. Right-click an action to copy, paste, reset or test it. Right-click an app to pin or manage it. Use text menus in the editor for standard editing commands. The page stays fixed while lists, dialogs and code scroll independently.
+Layer 1 keys and dial presses trigger on the first edge and ignore bounce for 24 ms. Layer 3 waits for the full chord to be released. Turn events have a separate 5 ms filter in each direction. Right-click an action to copy, paste, reset or test it. Right-click an app to pin or manage it. Use text menus in the editor for standard editing commands. Click outside a dialog or press Escape to cancel. Dragging from inside the dialog to the backdrop leaves it open. Select text in entry fields and the editor. To copy a reference example, right-click its code.
+
+Hover over a **?** or click it for contextual help. It closes after eight seconds, or use × or Escape. Shortcut fields and suggestions show Ctrl on Windows and Linux, Cmd on macOS. Existing portable shortcuts keep their original values.
+
+Bottom-right notifications report connection changes, actions and errors while the panel is open. Up to three appear together. Repeating input updates one card. Close a card with × or let it expire. Save status stays below the editor.
+
+![Notifications and Bluetooth battery](docs/screenshots/en-notifications.webp)
 
 ## Transfer and agents
 
@@ -87,14 +99,14 @@ cargo run --locked -- --validate examples/portable.json
 ```
 
 ```powershell
-$p = Start-Process -FilePath .\dialdeck.exe -ArgumentList '--validate draft.json result.json' -Wait -PassThru
+$p = Start-Process -FilePath .\dialdeck.exe -ArgumentList '--validate draft.json result.json' -WindowStyle Hidden -Wait -PassThru
 $p.ExitCode
 Get-Content result.json
 ```
 
 ## Hardware and privacy
 
-Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, firmware kind 11. Other devices can share these IDs. Calibration requires six distinct letters mapping uniquely to layer 1. Confirm the mapping before writing. **Hardware writes and restore are experimental.** DialDeck saves an original snapshot with device serial, writes six slots individually and checks each response. Keep USB connected. A mismatch stops the process, possibly after partial changes. Use Device setup → Restore on the original device. A conflicting third-party mapping may prevent recovery. Keep the original backup. Never share it as a profile.
+Native setup targets USB `514C:8850`, usage `FF00:01`, three keys, one knob, firmware kind 11. Other devices can share these IDs. Calibration requires six distinct letters mapping uniquely to layer 1. Confirm the mapping before writing. **Hardware writes and restore are experimental.** DialDeck saves an original snapshot with device serial, writes six slots individually and checks each response. Keep USB connected. A mismatch stops the process, possibly after partial changes. Use Device settings → Restore keys on the original device. A conflicting third-party mapping may prevent recovery. Keep the original backup. Never share it as a profile.
 
 ### Dial position
 
@@ -103,17 +115,19 @@ Choose **Mini 3 + 1 → Dial on left / Dial on right**. Right is the default. Ke
 ### Bluetooth on Windows
 
 1. Close the vendor software. Start with working F13–F18 controls on USB layer 1. Choose **Mini 3 + 1 → Wireless → Set up layer 3**. Skip this step if already configured. It backs up six letter assignments and replaces only those slots on layer 3. This is a hardware write. Keep USB connected until verification finishes.
-2. Enable the wireless switch. In Windows Bluetooth settings add **MINI-KEYBOARD**. Disconnect USB and select layer 3 on the pad. Press a key to verify the device card shows **Bluetooth · L3**.
-3. Try the six controls in **Key guide**. The tested Bluetooth keyboard descriptor accepts ordinary keyboard usages up to 101. F13–F18 are outside this range. The third layer sends Ctrl + Shift + Alt with F6 through F11 in physical key and dial order. These combinations also reach the focused application. Check for conflicts. DialDeck waits for release before executing your action. If a key repeats continuously, turn the wireless switch off, release all keys, then reconnect.
+2. Enable the wireless switch. In Windows Bluetooth settings add **MINI-KEYBOARD**. Disconnect USB and select layer 3 on the pad. Open **Test keys** and press a key to verify **Bluetooth · L3**.
+3. Try the six controls in **Test keys**. The tested Bluetooth keyboard descriptor accepts ordinary keyboard usages up to 101. F13–F18 are outside this range. The third layer sends Ctrl + Shift + Alt with F6 through F11 in physical key and dial order. These combinations also reach the focused application. Check for conflicts. DialDeck waits for release before executing your action. If a key repeats continuously, turn the wireless switch off, release all keys, then reconnect.
 4. Bluetooth mode disables lighting and skips script LED calls. The tested pad turns off the backlight on unplug. Configuration and restore require USB. **Wireless → Restore layer 3** uses the local wireless-layer.json backup. The regular Restore keys button affects layer 1 only.
+
+When connected wirelessly, the device card shows the battery percentage reported by Windows. DialDeck rechecks the cached value every minute. A dash means no valid estimate is available. A device can report battery level infrequently.
 
 ![Bluetooth setup](docs/screenshots/en-radio.webp)
 
 ### Which layer is active?
 
-Open **Controls → Key guide** and try each key and dial movement. On Windows the device card shows the layers consistent with the last observed pad key. After connecting, press a key to identify the layer. The physical layer switch did not emit a separate signal on our unit. If layers 2 and 3 send the same code, look at the dots next to the dial to distinguish them. The label resets on reconnect. Other platforms cannot reliably isolate this pad.
+Open **Controls → Test keys** and try each key and dial movement. On Windows this diagnostic view shows the layers consistent with the last observed pad key. The main card shows connection and battery status. After connecting, press a key to identify the layer. The physical layer switch did not emit a separate signal on our unit. If layers 2 and 3 send the same code, look at the dots next to the dial to distinguish them. The label resets on reconnect. Other platforms cannot reliably isolate this pad.
 
-If the pad types letters, cycle back to layer 1. Expect F13, F14 and F15 from left to right, F16 for a left turn, F17 for a press and F18 for a right turn. For a silent key, try reconnecting USB first. Restore removes the DialDeck bindings.
+Each control gains a check mark when its signal arrives. If a wired pad types letters, switch to layer 1. For a silent key, try reconnecting USB first. Restore removes the DialDeck bindings.
 
 ![Physical keys and live test](docs/screenshots/en-guide.webp)
 
@@ -160,7 +174,7 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 **窗口内存**　Windows 版在界面空闲 8 秒后请求 WebView2 降低内存占用，操作时恢复正常。仅查看快捷键时无需加载 CodeMirror。偏好设置里的“低内存模式”使用软件渲染，重启后生效。它只影响 DialDeck。此选项依赖 WebView2 的实验性参数，可能增加重绘时的 CPU 开销。若滚动不流畅，关闭后重启即可。
 
-**设置键盘**　在第一层将三个按键依次绑定到 F13、F14、F15，旋钮左转、按下、右转分别绑定 F16、F17、F18。可使用官方工具。也可以退出官方工具，用 USB 连接设备，点击“设置设备 → 开始校准”。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
+**设置键盘**　退出官方工具，用 USB 连接设备并切到第一层。在「Mini 3 + 1」中选择旋钮位置，点击「开始校准」。已配置的设备可直接进入「按键检测」。原始六个动作须能输出不同的字母且在第一层唯一。依次按键和转动旋钮，核对顺序。
 
 **硬件写入属实验功能。** 原生设置仅支持上文列出的固件。确认后会先备份，再写入第一层六个位置，逐个回读，出错会停止，可能部分写入。不要拔线。必要时保留原始备份，选择“恢复原始键位”。设备序列号不同或第三方修改了目标槽位时可能无法恢复。单纯编辑应用配置不会写入键位。默认不发送灯光命令。
 
@@ -171,17 +185,19 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 **Windows 蓝牙连接**
 
 1. 首次设置用 USB 接入，确认第一层 F13–F18 可用。打开「Mini 3 + 1 → 无线设置 → 设置第三层」。若已配置请跳过。程序备份第三层六个字母键位并改写这六个位置，回读完成前不要拔线。
-2. 打开无线开关，在 Windows 蓝牙设置里添加 MINI-KEYBOARD。拔下 USB，切到第三层。按一下键，左上角应显示「蓝牙 · 第 3 层」。
-3. 在「实体按键」里逐一检查。蓝牙使用 Ctrl + Shift + Alt 搭配 F6–F11，松开后执行映射。前台应用也能收到这些组合键，注意快捷键冲突。若发生持续连发，关掉无线开关，松开所有按键后重连。
+2. 打开无线开关，在 Windows 蓝牙设置里添加 MINI-KEYBOARD。拔下 USB，切到第三层。打开「按键检测」，按一下键应显示「蓝牙 · 第 3 层」。
+3. 在「按键检测」里逐一检查。蓝牙使用 Ctrl + Shift + Alt 搭配 F6–F11，松开后执行映射。前台应用也能收到这些组合键，注意快捷键冲突。若发生持续连发，关掉无线开关，松开所有按键后重连。
 4. 实测设备拔线会自行熄灯。无线时禁用灯光设置，脚本跳过灯光指令。接回 USB 后可在「无线设置」中用 wireless-layer.json 恢复第三层，普通的「恢复原始键位」只影响第一层。
+
+无线连接时，设备卡片显示 Windows 上报的电量。软件每分钟检查一次缓存，实际数值取决于设备的上报频率。「—」表示暂无有效读数。
 
 ![无线按键检测](docs/screenshots/zh-bleTest.webp)
 
-**实体按键**　打开「控制布局 → 实体按键」，逐个测试三个键和旋钮。Windows 左上角显示最近一次按键信号匹配的层。切层后按一下键再看结果，重连会清空判断。若显示「2/3 层」，说明两层的这个键码相同，需看旋钮旁的指示灯。
+**按键检测**　打开「控制布局 → 按键检测」，逐个测试三个键和旋钮。Windows 下，这个检测窗口显示最近一次按键信号匹配的层。主界面只显示连接状态和无线电量。切层后按一下键再看结果，重连会清空判断。若显示「2/3 层」，说明两层的这个键码相同，需看旋钮旁的指示灯。
 
-若有线小键盘开始输出字母，短按切层键回到第一层。按键应为 F13、F14、F15，旋钮左转、按下、右转应为 F16、F17、F18。若单键没有信号，先拔插 USB。「恢复原始键位」会移除 F13–F18。
+按下按键或操作旋钮，对应项目会打勾。若有线小键盘开始输出字母，短按切层键回到第一层。若单键没有信号，先拔插 USB。「恢复原始键位」会移除 DialDeck 的有线映射。
 
-![按键指南与检测](docs/screenshots/zh-guide.webp)
+![按键检测](docs/screenshots/zh-guide.webp)
 
 **按键背光**　点击左上角「Mini 3 + 1」开灯、关灯或进入「逐键调色」。三个按键按实测的从左到右顺序排列。选中一个键，使用独立开关、色块、取色器或十六进制颜色值。调整亮度滑块时只更新预览，点击「应用」才向第一层写入。两次发送间隔至少 5 秒。
 
@@ -195,9 +211,9 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 ![应用配色](docs/screenshots/zh-scene.webp)
 
-三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。若切换后快捷键失效，请回到设为 F13–F18 的第一层。
+三键版已通过两次实机分色测试。其余 14 个 RGB 位置设为白色时，未发现额外可控灯，USB 接口绿灯独立于背光。旋钮和按键间另有一组三灯，按侧边切换键时其中一盏会亮，推测是硬件层指示。暂未找到独立控制这组三灯或 USB 指示灯的命令，也未观察到旋钮下方独立发光。有线使用第一层，蓝牙使用第三层。
 
-**检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。有效编辑会自动保存，切到目标应用即可触发。快捷键或脚本无效时，仍执行上一次有效配置。关闭窗口后可驻留托盘。若无反应，请检查当前层、F13–F18 输出、是否暂停和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
+**检查与使用**　让 DialDeck 位于前台，实按后看对应项目是否高亮。点选动作，可录制快捷键、从列表选择，或切换到 JavaScript。试运行仅预览。有效编辑会自动保存，切到目标应用即可触发。快捷键或脚本无效时，仍执行上一次有效配置。关闭窗口后可驻留托盘。若无反应，请检查当前层、按键信号、暂停状态和实际前台进程。macOS 和 Linux X11 的全局快捷键也会响应其他键盘。
 
 **预设与自动切换**　新用户仅启用日常。点击“添加应用”从当前系统支持的预设中选择，或点加号自定义。切到目标应用再切回来，从最近进程选择，复制喜欢的初始动作。无需固定安装路径。进程与标题均填写时需同时命中。默认按子串匹配，等号前缀表示完全匹配，竖线分隔备选词。优先匹配含标题的规则，再按列表顺序。Camera Raw 如未匹配，可调整标题或固定配置。命令行 Agent 应匹配宿主终端和可区分的标题。
 
@@ -207,15 +223,27 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 ![自定义 VS Code 映射，按进程名精确匹配](docs/screenshots/zh-rules.webp)
 
-**回到默认**　点“使用日常”会保留原动作并暂停该应用映射，点“启用此配置”恢复。修改立即保存。要全局使用默认动作，选择“固定 · 日常”。切回“自动切换”恢复按应用匹配。编辑哪个配置与当前运行模式互相独立。
+**配置菜单**　右键侧栏配置、右键标题，或点击右上角「…」。选择「匹配规则…」可编辑应用规则。「改用日常映射」会保留当前动作，选择「恢复独立映射」即可切回。要让所有应用共用一套动作，选「固定使用此配置」。在运行模式中选「自动切换」恢复匹配。
+
+![配置菜单](docs/screenshots/zh-profileMenu.webp)
+
+![进程匹配帮助](docs/screenshots/zh-hintProcess.webp)
+
+**重置与删除**　「重置全部动作…」保留规则，恢复对应预设。没有对应预设时复制当前日常动作。重置日常会恢复内置默认值。「删除配置…」需确认，日常不可删除。
 
 **试写脚本**　在 Codex 配置点击“按下旋钮 → JavaScript”，输入 `deck.` 查看函数签名、参数和用法。按 Tab 插入，按 Esc 关闭菜单。可以从[脚本指南](docs/API.md)复制完整例子并试运行。
 
 ![输入 deck. 后显示补全菜单和所选方法的文档](docs/screenshots/zh-suggest.webp)
 
-**侧栏与右键**　左下角运行模式区显示生效配置，悬停可查看进程匹配。自动模式下，主面板跟随前台应用。未完成编辑、录制快捷键或打开弹窗时保留当前页面。右键配置可固定、停用或删除，右键动作可复制、粘贴、重置或试运行。除日常外，也可点右上角“删除”并确认。
+**侧栏与右键**　左下角运行模式区显示生效配置，悬停可查看进程匹配。自动模式下，主面板跟随前台应用。未完成编辑、录制快捷键或打开弹窗时保留当前页面。右键配置可固定、停用或删除，右键动作可复制、粘贴、重置或试运行。点击弹窗外空白处或按 Esc 可取消。拖动滑块后在外面松开不会关闭弹窗。输入框和编辑器可选择文字，参考代码可右键复制。
 
 **热插拔与防抖**　断线后重新接入会自动读取设备状态。Windows 监听设备变化，另有后台检测，打开面板时每 1.2 秒一次，释放面板后每 12 秒一次。按键与旋钮按下使用 24 毫秒防抖，旋转同方向使用 5 毫秒，左右方向独立。第一次触发不等待。
+
+**设置提示**　在运行模式、进程名、脚本权限等选项旁悬停或点击「?」即可查看帮助。提示会在 8 秒后自动关闭，也可以点 × 或按 Esc。快捷键和补全示例按系统显示 Ctrl 或 Cmd。
+
+**通知**　右下角最多同时显示三条通知。同类连续按键会合并，其他消息排队显示，超时自动消失。可点 × 提前关闭。自动保存状态显示在主面板下方。
+
+![无线电量与通知](docs/screenshots/zh-notifications.webp)
 
 **导入与导出**　导出包含所有草稿和脚本，可交给 Agent 修改。导入会校验并列出脚本，点击“导入并生效”后立即替换全部配置。请先导出备份。导入不会携带灯光与本机端口权限。配置文件可能含自定义文字和标题，请检查后再分享。
 
@@ -223,10 +251,10 @@ Windows 下点击窗口右上角的关闭按钮，保存成功后会释放 WebVi
 
 ## Development
 
-Rust stable. The CodeMirror bundle and its notices are checked in. Rebuild after editor changes with `cd ui && npm ci && npm run build`. No Node runtime is needed on users' computers. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`. Linux native packages are listed in the [build workflow](.github/workflows/build.yml).
+Rust stable. The CodeMirror bundle and its notices are checked in. Rebuild after editor or src/commands.json changes with `cd ui && npm ci && npm run build`. No Node runtime is needed on users' computers. Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`. Linux native packages are listed in the [build workflow](.github/workflows/build.yml).
 
 Windows x64 PowerShell 7 users can run `./scripts/package.ps1` to build, verify the loader signature and smoke-test the portable directory. To build Setup use `./scripts/installer.ps1 -MakeNSIS path/to/makensis.exe` with Unicode NSIS 3. Other desktop platforms use `cargo build --release --locked`. The `--demo` option uses temporary settings and suppresses hardware writes and action output. `--smoke-test` runs an isolated hidden UI check with a read-only device probe.
 
-Windows settings live in `%LOCALAPPDATA%\DialDeck\DialDeck\config`. Profiles are in profiles.json, previous.json is the prior editor save, original.json is the device backup. These files stay local.
+Windows settings live in `%LOCALAPPDATA%\DialDeck\DialDeck\config`. Profiles are in profiles.json, previous.json is the prior editor save, original.json backs up layer 1 and wireless-layer.json backs up layer 3. These files stay local.
 
 [Protocol notes](https://github.com/wimpysworld/WonKey/wiki/protocol) · [Firmware variants](https://github.com/kriomant/ch57x-keyboard-tool/issues/153) · [Codex shortcuts](https://developers.openai.com/codex/app/commands/) · [Antigravity](https://antigravity.google/docs/cheatsheet/) · [Camera Raw](https://helpx.adobe.com/camera-raw/desktop/get-started/overview-and-setup/default-keyboard-shortcuts.html) · [Photoshop](https://helpx.adobe.com/photoshop/using/default-keyboard-shortcuts.html)

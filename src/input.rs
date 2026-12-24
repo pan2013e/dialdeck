@@ -20,12 +20,21 @@ mod win {
         }
         Ok(())
     }
+    // A handle is valid until device change. Cache both positive and negative
+    // results so repeat events never need additional device-name lookups.
+    #[derive(Default)]
+    pub struct SourceCache {
+        handle: usize,
+        paired: u64,
+        source: Option<bool>,
+    }
     /// Called only with Tao's borrowed MSG, before dispatch to the window.
     pub unsafe fn decode(
         ptr: *const c_void,
         calibrating: bool,
         letters: u32,
         paired: u64,
+        cache: &mut SourceCache,
     ) -> Option<(u8, bool, bool)> {
         // SAFETY: Tao guarantees a valid MSG for the hook duration. Buffers are stack
         // allocated, and the keyboard union is accessed only for keyboard reports.
@@ -63,6 +72,10 @@ mod win {
                 }
                 _ => return None,
             };
+            let handle = raw.header.hDevice as usize;
+            if cache.handle == handle && cache.paired == paired {
+                return cache.source.map(|bt| (code, k.Flags & 1 == 0, bt));
+            }
             let mut buf = [0u16; 512];
             let mut n = buf.len() as u32;
             let len = GetRawInputDeviceInfoW(
@@ -73,11 +86,13 @@ mod win {
             ) as usize;
             let name = String::from_utf16_lossy(buf.get(..len)?).to_ascii_lowercase();
             let bluetooth = crate::wireless::matches(&name, paired);
-            (bluetooth || name.contains("vid_514c&pid_8850&mi_01")).then_some((
-                code,
-                k.Flags & 1 == 0,
-                bluetooth,
-            ))
+            let source = (bluetooth || crate::device::keyboard_path(&name)).then_some(bluetooth);
+            *cache = SourceCache {
+                handle,
+                paired,
+                source,
+            };
+            source.map(|bt| (code, k.Flags & 1 == 0, bt))
         }
     }
 }
